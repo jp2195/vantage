@@ -20,10 +20,11 @@ import (
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 
-	"github.com/jp2195/vantage/buildinfo"
+	"github.com/jp2195/netkit/buildinfo"
+	"github.com/jp2195/netkit/health"
+	"github.com/jp2195/netkit/logging"
+	netkitnats "github.com/jp2195/netkit/natsutil"
 	"github.com/jp2195/vantage/collector"
-	"github.com/jp2195/vantage/health"
-	"github.com/jp2195/vantage/logging"
 	"github.com/jp2195/vantage/natsutil"
 )
 
@@ -147,13 +148,13 @@ func run(ctx context.Context, cfgPath string) error {
 	// nats.Connect below, for a fast, clear failure on an obvious typo. It
 	// is not what keeps a credential out of the log if nats.Connect rejects
 	// the value anyway: cfg.NatsURL is a secret type whose every rendering
-	// is redacted, and natsutil.Connect's error has already been through
+	// is redacted, and netkitnats.Connect's error has already been through
 	// redact.Err (see secret's package comment).
 	if err := cfg.NatsURL.Validate(); err != nil {
 		return fmt.Errorf("nats_url: %w", err)
 	}
 
-	nc, err := natsutil.Connect(cfg.NatsURL, cfg.NatsTLS, nats.MaxReconnects(-1), nats.Name("vantage-collector/"+cfg.CollectorID))
+	nc, err := netkitnats.Connect(cfg.NatsURL, cfg.NatsTLS, nats.MaxReconnects(-1), nats.Name("vantage-collector/"+cfg.CollectorID))
 	if err != nil {
 		return fmt.Errorf("connect nats %s: %w", cfg.NatsURL, err)
 	}
@@ -179,7 +180,7 @@ func run(ctx context.Context, cfgPath string) error {
 	// Ready means publishes can reach NATS. A collector with NATS down
 	// still accepts BMP and holds sessions, but everything it parses is
 	// failing to publish, which is what a readiness probe should say.
-	mux, err := health.MetricsMux("collector", health.NATS(nc))
+	mux, err := health.MetricsMux("vantage", "collector", health.NATS(nc))
 	if err != nil {
 		return fmt.Errorf("metrics: %w", err)
 	}

@@ -457,7 +457,7 @@ jobs:
             [ "$os" = windows ] && bin=vantage.exe
             mkdir -p "$stage"
             CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath \
-              -ldflags "-s -w -X github.com/jp2195/vantage/buildinfo.Version=v${VERSION} -X github.com/jp2195/vantage/buildinfo.Revision=${GITHUB_SHA}" \
+              -ldflags "-s -w -X github.com/jp2195/netkit/buildinfo.Version=v${VERSION} -X github.com/jp2195/netkit/buildinfo.Revision=${GITHUB_SHA}" \
               -o "${stage}/${bin}" ./cmd/vantage
             cp LICENSE README.md "$stage/"
             touch -d "@${epoch}" "$stage"/*

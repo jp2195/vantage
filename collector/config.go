@@ -12,10 +12,10 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/jp2195/vantage/logging"
-	"github.com/jp2195/vantage/natstls"
+	"github.com/jp2195/netkit/logging"
+	"github.com/jp2195/netkit/natstls"
+	"github.com/jp2195/netkit/secret"
 	"github.com/jp2195/vantage/quirk"
-	"github.com/jp2195/vantage/secret"
 )
 
 // RouterOverride is a per-router quirk override, keyed in

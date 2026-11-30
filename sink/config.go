@@ -15,10 +15,10 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/jp2195/vantage/logging"
-	"github.com/jp2195/vantage/natstls"
-	"github.com/jp2195/vantage/redact"
-	"github.com/jp2195/vantage/secret"
+	"github.com/jp2195/netkit/logging"
+	"github.com/jp2195/netkit/natstls"
+	"github.com/jp2195/netkit/redact"
+	"github.com/jp2195/netkit/secret"
 )
 
 // Config is vantage-writer's full runtime configuration, loaded from an

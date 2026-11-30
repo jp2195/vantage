@@ -10,10 +10,10 @@ import (
 
 	"github.com/nats-io/nats.go"
 
-	"github.com/jp2195/vantage/buildinfo"
-	"github.com/jp2195/vantage/natstls"
-	"github.com/jp2195/vantage/natsutil"
-	"github.com/jp2195/vantage/secret"
+	"github.com/jp2195/netkit/buildinfo"
+	"github.com/jp2195/netkit/natstls"
+	"github.com/jp2195/netkit/natsutil"
+	"github.com/jp2195/netkit/secret"
 )
 
 // natsFlag converts a -nats flag value into the type that cannot be printed

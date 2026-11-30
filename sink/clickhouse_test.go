@@ -19,9 +19,9 @@ import (
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/jp2195/netkit/secret"
 	"github.com/jp2195/vantage/chtest"
 	vantagev1 "github.com/jp2195/vantage/schema/vantage/v1"
-	"github.com/jp2195/vantage/secret"
 )
 
 // The writer must refuse to start against a schema it does not expect, rather

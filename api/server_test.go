@@ -16,9 +16,9 @@ import (
 
 	"github.com/getkin/kin-openapi/openapi3"
 
+	"github.com/jp2195/netkit/secret"
 	"github.com/jp2195/vantage/chtest"
 	"github.com/jp2195/vantage/query"
-	"github.com/jp2195/vantage/secret"
 )
 
 // testToken is the credential every test in this file presents. It carries

@@ -13,8 +13,8 @@ import (
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/jp2195/netkit/natsutil/natstest"
 	"github.com/jp2195/vantage/natsutil"
-	"github.com/jp2195/vantage/natsutil/natstest"
 	vantagev1 "github.com/jp2195/vantage/schema/vantage/v1"
 )
 

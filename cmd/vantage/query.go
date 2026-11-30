@@ -57,9 +57,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/jp2195/netkit/secret"
 	"github.com/jp2195/vantage/api"
 	"github.com/jp2195/vantage/query"
-	"github.com/jp2195/vantage/secret"
 	"github.com/jp2195/vantage/sink"
 )
 

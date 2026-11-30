@@ -11,7 +11,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/jp2195/vantage/natstls"
+	"github.com/jp2195/netkit/natstls"
 )
 
 func TestLoadConfigFromYAML(t *testing.T) {

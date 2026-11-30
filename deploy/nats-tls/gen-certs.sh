@@ -93,7 +93,7 @@ trap 'rm -rf "$work"' EXIT
 
 # P-256 rather than RSA: faster handshakes, smaller certificates, and
 # universally supported by anything that speaks TLS 1.2 or later. The NATS
-# server and nats.go both accept it -- exercised by natstls/gencerts_test.go,
+# server and nats.go both accept it -- exercised by gencerts_test.go,
 # which runs this script and connects a real client to a real server.
 newkey() { openssl ecparam -name prime256v1 -genkey -noout -out "$1"; }
 

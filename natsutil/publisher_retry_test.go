@@ -13,8 +13,8 @@ import (
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 
+	"github.com/jp2195/netkit/natsutil/natstest"
 	"github.com/jp2195/vantage/collector"
-	"github.com/jp2195/vantage/natsutil/natstest"
 )
 
 // proxied is a Publisher whose connection runs through a natstest.Proxy, plus

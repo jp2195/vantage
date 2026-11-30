@@ -104,10 +104,10 @@ test-nodb: ## Go unit tests only, no database required (live-ClickHouse tests sk
 # commits since it, or the short SHA when there is no tag, "-dirty" when the
 # tree has uncommitted changes. REVISION is the full SHA. Both reach
 # buildinfo through -X; a wrong -X path is silently ignored by the linker,
-# which buildinfo's TestEveryBinaryPrintsItsVersion exists to catch.
+# which cmd/version_test.go's TestEveryBinaryPrintsItsVersion exists to catch.
 VERSION  ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 REVISION ?= $(shell git rev-parse HEAD 2>/dev/null || echo unknown)
-LDFLAGS  := -X github.com/jp2195/vantage/buildinfo.Version=$(VERSION) -X github.com/jp2195/vantage/buildinfo.Revision=$(REVISION)
+LDFLAGS  := -X github.com/jp2195/netkit/buildinfo.Version=$(VERSION) -X github.com/jp2195/netkit/buildinfo.Revision=$(REVISION)
 
 build: ## Build the CLI and the three daemons into bin/, stamped with VERSION
 	@for b in vantage vantage-collector vantage-writer vantage-api; do \

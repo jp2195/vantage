@@ -11,9 +11,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jp2195/netkit/secret"
 	"github.com/jp2195/vantage/chtest"
 	"github.com/jp2195/vantage/query"
-	"github.com/jp2195/vantage/secret"
 )
 
 // authFor builds the middleware for the tests whose subject is a request

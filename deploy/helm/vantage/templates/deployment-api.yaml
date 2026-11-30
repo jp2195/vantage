@@ -62,7 +62,7 @@ spec:
       #
       #   - A token is never percent-decoded anywhere on its read path.
       #     Verified by reading api/config.go and api/auth.go:
-      #     secret.APIToken.UnmarshalYAML (secret/secret.go) hands back
+      #     secret.APIToken.UnmarshalYAML (github.com/jp2195/netkit/secret) hands back
       #     exactly the string yaml.v3 decoded from the scalar, and
       #     RevealSecret returns that same string to
       #     subtle.ConstantTimeCompare against the literal bytes of the
