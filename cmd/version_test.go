@@ -1,4 +1,4 @@
-package buildinfo
+package cmd_test
 
 import (
 	"context"
@@ -20,12 +20,12 @@ func TestEveryBinaryPrintsItsVersion(t *testing.T) {
 		t.Skip("builds five binaries")
 	}
 	dir := t.TempDir()
-	ldflags := "-X github.com/jp2195/vantage/buildinfo.Version=v0.0.0-test " +
-		"-X github.com/jp2195/vantage/buildinfo.Revision=testrev"
+	ldflags := "-X github.com/jp2195/netkit/buildinfo.Version=v0.0.0-test " +
+		"-X github.com/jp2195/netkit/buildinfo.Revision=testrev"
 	for _, bin := range []string{"vantage-collector", "vantage-writer", "vantage-api", "vantage", "bmp-replay"} {
 		t.Run(bin, func(t *testing.T) {
 			out := filepath.Join(dir, bin)
-			build := exec.Command("go", "build", "-ldflags", ldflags, "-o", out, "../cmd/"+bin)
+			build := exec.Command("go", "build", "-ldflags", ldflags, "-o", out, "./"+bin)
 			if b, err := build.CombinedOutput(); err != nil {
 				t.Fatalf("go build: %v\n%s", err, b)
 			}

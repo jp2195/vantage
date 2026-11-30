@@ -21,7 +21,7 @@ COPY . .
 # here; pass VERSION and REVISION as build args to stamp the binary.
 ARG VERSION=dev
 ARG REVISION=unknown
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X github.com/jp2195/vantage/buildinfo.Version=${VERSION} -X github.com/jp2195/vantage/buildinfo.Revision=${REVISION}" -o /out/bmp-replay ./cmd/bmp-replay
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X github.com/jp2195/netkit/buildinfo.Version=${VERSION} -X github.com/jp2195/netkit/buildinfo.Revision=${REVISION}" -o /out/bmp-replay ./cmd/bmp-replay
 
 FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
 COPY --from=build /out/bmp-replay /bmp-replay

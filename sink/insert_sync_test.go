@@ -8,8 +8,8 @@ import (
 
 	"github.com/ClickHouse/clickhouse-go/v2"
 
+	"github.com/jp2195/netkit/secret"
 	"github.com/jp2195/vantage/chtest"
-	"github.com/jp2195/vantage/secret"
 )
 
 // syncInsertTestDB is this file's own database: the beats it inserts would

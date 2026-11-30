@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jp2195/vantage/natsutil/natstest"
+	"github.com/jp2195/netkit/natsutil/natstest"
 )
 
 // failRecorder collects the errors a PublishNotify callback receives.

@@ -29,10 +29,10 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 	"golang.org/x/sync/errgroup"
 
-	"github.com/jp2195/vantage/buildinfo"
-	"github.com/jp2195/vantage/health"
-	"github.com/jp2195/vantage/logging"
-	"github.com/jp2195/vantage/natsutil"
+	"github.com/jp2195/netkit/buildinfo"
+	"github.com/jp2195/netkit/health"
+	"github.com/jp2195/netkit/logging"
+	"github.com/jp2195/netkit/natsutil"
 	"github.com/jp2195/vantage/sink"
 )
 
@@ -140,7 +140,7 @@ func run(ctx context.Context, cfgPath string) error {
 	// Ready means both halves of this daemon's job are reachable: NATS to
 	// fetch from and ClickHouse to insert into. The ClickHouse half is a
 	// round trip, so it is cached; the NATS half reads client state.
-	mux, err := health.MetricsMux("writer", health.All(
+	mux, err := health.MetricsMux("vantage", "writer", health.All(
 		health.NATS(nc),
 		health.Cached(health.Ping(ch.Conn())),
 	))

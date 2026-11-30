@@ -28,9 +28,9 @@ import (
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
+	"github.com/jp2195/netkit/secret"
 	"github.com/jp2195/vantage/chtest"
 	"github.com/jp2195/vantage/query"
-	"github.com/jp2195/vantage/secret"
 )
 
 // apiTestDB is this package's own test database. See chtest.SchemaStatements

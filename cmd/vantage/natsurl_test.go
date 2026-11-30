@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jp2195/vantage/natsutil/natstest"
+	"github.com/jp2195/netkit/natsutil/natstest"
 )
 
 // natsFlagSecret is the password planted in every -nats value below. It is

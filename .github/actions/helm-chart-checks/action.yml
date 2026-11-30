@@ -255,7 +255,7 @@ runs:
     # cluster and no cert-manager in CI, so none of these establishes that
     # cert-manager accepts these Certificate resources or that a live NATS
     # accepts the rendered server config. The certificates themselves are
-    # covered by natstls/gencerts_test.go, which runs the shipped
+    # covered by deploy/nats-tls/gencerts_test.go, which runs the shipped
     # deploy/nats-tls/gen-certs.sh and completes a real handshake with its
     # output.
     #

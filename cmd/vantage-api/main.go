@@ -74,10 +74,10 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
+	"github.com/jp2195/netkit/buildinfo"
+	"github.com/jp2195/netkit/health"
+	"github.com/jp2195/netkit/logging"
 	"github.com/jp2195/vantage/api"
-	"github.com/jp2195/vantage/buildinfo"
-	"github.com/jp2195/vantage/health"
-	"github.com/jp2195/vantage/logging"
 	"github.com/jp2195/vantage/query"
 	"github.com/jp2195/vantage/sink"
 )
@@ -227,7 +227,7 @@ func run(ctx context.Context, cfgPath string, logger *slog.Logger) error {
 	// the API out of its Service while ClickHouse is down would replace the
 	// API's own error, which says what is wrong, with a connection failure
 	// in the UI, which says nothing.
-	metricsMux, err := health.MetricsMux("api", health.Cached(health.Ping(ch.Conn())), srv.Metrics())
+	metricsMux, err := health.MetricsMux("vantage", "api", health.Cached(health.Ping(ch.Conn())), srv.Metrics())
 	if err != nil {
 		return fmt.Errorf("metrics: %w", err)
 	}

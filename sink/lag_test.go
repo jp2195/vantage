@@ -10,8 +10,8 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 
+	"github.com/jp2195/netkit/natsutil/natstest"
 	"github.com/jp2195/vantage/natsutil"
-	"github.com/jp2195/vantage/natsutil/natstest"
 )
 
 // The lag tracker turns two numbers JetStream reports -- the stream's oldest

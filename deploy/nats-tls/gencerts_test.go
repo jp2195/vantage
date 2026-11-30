@@ -1,4 +1,4 @@
-package natstls
+package natstls_test
 
 import (
 	"crypto/x509"
@@ -20,7 +20,8 @@ import (
 	"github.com/nats-io/nats.go"
 	"gopkg.in/yaml.v3"
 
-	"github.com/jp2195/vantage/natsutil/natstest"
+	"github.com/jp2195/netkit/natstls"
+	"github.com/jp2195/netkit/natsutil/natstest"
 )
 
 // runGenCerts runs the shipped script into a fresh directory and returns
@@ -46,7 +47,7 @@ func runGenCerts(t *testing.T) (string, string) {
 		}
 		t.Skip("openssl is not installed")
 	}
-	script, err := filepath.Abs(filepath.Join("..", "deploy", "nats-tls", "gen-certs.sh"))
+	script, err := filepath.Abs(filepath.Join(".", "gen-certs.sh"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +199,7 @@ func TestGenCertsSecretsManifestIsWhatTheChartMounts(t *testing.T) {
 	for name, svc := range map[string]string{collectorSecret: "collector", writerSecret: "writer"} {
 		t.Run(svc, func(t *testing.T) {
 			mount := writeMount(t, secrets[name])
-			cfg := Config{
+			cfg := natstls.Config{
 				CAFile:   filepath.Join(mount, "ca.crt"),
 				CertFile: filepath.Join(mount, "tls.crt"),
 				KeyFile:  filepath.Join(mount, "tls.key"),
@@ -222,7 +223,7 @@ func TestGenCertsSecretsManifestIsWhatTheChartMounts(t *testing.T) {
 	// nothing.
 	otherDir, _ := runGenCerts(t)
 	otherMount := writeMount(t, parseSecrets(t, filepath.Join(otherDir, "secrets.yaml"))[collectorSecret])
-	cfg := Config{
+	cfg := natstls.Config{
 		CAFile:   filepath.Join(srvDir, "ca.crt"),
 		CertFile: filepath.Join(otherMount, "tls.crt"),
 		KeyFile:  filepath.Join(otherMount, "tls.key"),
@@ -251,7 +252,7 @@ func TestGenCertsMaterialWorksOverMTLS(t *testing.T) {
 
 	for _, svc := range []string{"collector", "writer"} {
 		t.Run(svc, func(t *testing.T) {
-			cfg := Config{
+			cfg := natstls.Config{
 				CAFile:   filepath.Join(dir, "ca.crt"),
 				CertFile: filepath.Join(dir, svc+".crt"),
 				KeyFile:  filepath.Join(dir, svc+".key"),
@@ -273,7 +274,7 @@ func TestGenCertsMaterialWorksOverMTLS(t *testing.T) {
 	// this row the test above would pass just as happily against a server
 	// that verified nothing at all.
 	other, _ := runGenCerts(t)
-	cfg := Config{
+	cfg := natstls.Config{
 		CAFile:   filepath.Join(dir, "ca.crt"),
 		CertFile: filepath.Join(other, "collector.crt"),
 		KeyFile:  filepath.Join(other, "collector.key"),

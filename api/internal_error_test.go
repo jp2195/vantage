@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jp2195/netkit/secret"
 	"github.com/jp2195/vantage/chtest"
 	"github.com/jp2195/vantage/query"
-	"github.com/jp2195/vantage/secret"
 )
 
 // internalMessageRe is the whole of a 500's message: one fixed sentence and

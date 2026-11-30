@@ -13,8 +13,8 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/jp2195/netkit/secret"
 	"github.com/jp2195/vantage/query"
-	"github.com/jp2195/vantage/secret"
 )
 
 // tokenSentinel is embedded in every token these tests configure and is the

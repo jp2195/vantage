@@ -26,7 +26,7 @@ COPY . .
 # download above should survive a new commit.
 ARG VERSION=dev
 ARG REVISION=unknown
-RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w -X github.com/jp2195/vantage/buildinfo.Version=${VERSION} -X github.com/jp2195/vantage/buildinfo.Revision=${REVISION}" -o /out/vantage-writer ./cmd/vantage-writer
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w -X github.com/jp2195/netkit/buildinfo.Version=${VERSION} -X github.com/jp2195/netkit/buildinfo.Revision=${REVISION}" -o /out/vantage-writer ./cmd/vantage-writer
 
 # :nonroot runs as uid 65532, the same uid the Helm chart's securityContext
 # sets, so the image is non-root outside Kubernetes too (docker run,

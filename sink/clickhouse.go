@@ -12,8 +12,8 @@ import (
 	"github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 
-	"github.com/jp2195/vantage/redact"
-	"github.com/jp2195/vantage/secret"
+	"github.com/jp2195/netkit/redact"
+	"github.com/jp2195/netkit/secret"
 )
 
 // ExpectedSchemaVersion is the version of deploy/clickhouse/schema.sql this

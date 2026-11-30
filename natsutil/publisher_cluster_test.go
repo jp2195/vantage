@@ -12,7 +12,7 @@ import (
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 
-	"github.com/jp2195/vantage/natsutil/natstest"
+	"github.com/jp2195/netkit/natsutil/natstest"
 )
 
 // TestPublisherRetriesAcrossALameDuckStreamLeader is the failure a live

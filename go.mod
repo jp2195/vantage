@@ -7,6 +7,7 @@ toolchain go1.27.4
 require (
 	github.com/ClickHouse/clickhouse-go/v2 v2.49.0
 	github.com/getkin/kin-openapi v0.149.0
+	github.com/jp2195/netkit v0.1.0
 	github.com/nats-io/nats-server/v2 v2.15.1
 	github.com/nats-io/nats.go v1.54.0
 	github.com/prometheus/client_golang v1.25.0

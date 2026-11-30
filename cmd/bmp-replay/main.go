@@ -32,7 +32,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/jp2195/vantage/buildinfo"
+	"github.com/jp2195/netkit/buildinfo"
 )
 
 // parseTargets splits the -targets flag into collector addresses.

@@ -18,9 +18,9 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/jp2195/vantage/logging"
+	"github.com/jp2195/netkit/logging"
+	"github.com/jp2195/netkit/secret"
 	"github.com/jp2195/vantage/query"
-	"github.com/jp2195/vantage/secret"
 	"github.com/jp2195/vantage/sink"
 )
 

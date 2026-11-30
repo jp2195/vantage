@@ -17,11 +17,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jp2195/netkit/natsutil/natstest"
 	"github.com/jp2195/vantage/bmp"
 	"github.com/jp2195/vantage/bmp/bmptest"
 	"github.com/jp2195/vantage/collector"
 	"github.com/jp2195/vantage/natsutil"
-	"github.com/jp2195/vantage/natsutil/natstest"
 	vantagev1 "github.com/jp2195/vantage/schema/vantage/v1"
 	"github.com/jp2195/vantage/subjects"
 	"google.golang.org/protobuf/proto"
