@@ -49,8 +49,8 @@ jobs:
     # step below could run before the server accepts connections.
     services:
       clickhouse:
-        # clickhouse/clickhouse-server:26.8.7.19-alpine (multi-platform index)
-        image: clickhouse/clickhouse-server@sha256:2bece7c646f08865eadc2000a60427e2964adf2b46908a6d476dfa7cc5408720
+        # clickhouse/clickhouse-server:26.8.48.11-alpine (multi-platform index)
+        image: clickhouse/clickhouse-server@sha256:8dd8148666f8a94c7f0f74ff690fef4c56bf62f6a6bc3e524a50b767ef2c0e22
         ports:
           - 9000:9000
         env:
@@ -264,7 +264,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '24'
+          node-version: '26.13.1'
           cache: npm
           cache-dependency-path: ui/package-lock.json
       - run: npm ci

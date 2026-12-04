@@ -43,7 +43,7 @@ spec:
       # finish before SIGKILL.
       terminationGracePeriodSeconds: 60
       # The daemon image (Dockerfile.collector) builds on
-      # gcr.io/distroless/static-debian12, which has no shell, so the
+      # gcr.io/distroless/static-debian13, which has no shell, so the
       # "cp && echo >>" pipeline that appends collector_id has to come from an
       # image that has one. schemaJob.image is already a chart value that
       # points at one (see deployment-writer.yaml's identical pattern).
