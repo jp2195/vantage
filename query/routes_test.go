@@ -332,11 +332,15 @@ func TestRoutesFiltersByRouterPeerAndRib(t *testing.T) {
 	}
 }
 
-// TestRoutesRejectsARibThatIsNotAnEnumMember pins the failure mode
-// eqNonEmpty's doc comment promises for a rib the contract does not define:
-// ClickHouse raises on an unknown Enum8 element, so the caller gets an error
-// rather than an empty result that reads like "this router advertises
-// nothing". An empty result would be the worse answer by far -- it is
+// TestRoutesRejectsARibThatIsNotAnEnumMember pins the failure mode checkRIB
+// promises for a rib the contract does not define: the caller gets
+// ErrBadFilter rather than an empty result that reads like "this router
+// advertises nothing". It runs against a live server on purpose, with a
+// fixture in place: this package once left the refusal to ClickHouse, which
+// raised for this statement on 26.8.7 and does not on 26.8.48, and a row
+// that would match is what makes an empty answer the wrong one.
+//
+// An empty result would be the worse answer by far -- it is
 // indistinguishable from a correct one, and the HTTP layer that was supposed
 // to validate the value against api/openapi.yaml's own five-member enum
 // would have no way to learn it had let a typo through.
@@ -347,9 +351,10 @@ func TestRoutesRejectsARibThatIsNotAnEnumMember(t *testing.T) {
 
 	if _, err := q.Routes(ctx, RouteFilter{
 		Prefix: routeFilterFixturePrefix, RIB: "in_pre_but_misspelled",
-	}); err == nil {
-		t.Error("Routes accepted a rib that is not one of the enum's five members; " +
-			"an unknown rib must fail loudly rather than match nothing")
+	}); !errors.Is(err, ErrBadFilter) {
+		t.Errorf("Routes accepted a rib that is not one of the enum's five members; "+
+			"an unknown rib must fail loudly rather than match nothing: "+
+			"error = %v, want one wrapping ErrBadFilter", err)
 	}
 }
 
@@ -412,12 +417,13 @@ func TestRoutesFiltersByFamily(t *testing.T) {
 
 // TestRoutesRejectsAFamilyRouteUnicastCannotHold is the family counterpart to
 // TestRoutesRejectsARibThatIsNotAnEnumMember, and it exists because the two
-// columns fail differently. rib is an Enum8, so ClickHouse itself raises on
-// an unknown member; family is LowCardinality(String), so an unknown one is
-// a perfectly valid comparison that matches no row -- an empty result the
-// caller cannot tell from "this prefix is not carried in that family
-// anywhere". Nothing downstream will ever complain, so the check has to be
-// in Go, and this is what says so.
+// columns once looked like they failed differently: rib's Enum8 seemed to
+// make ClickHouse raise on an unknown member, until a newer server stopped.
+// family is LowCardinality(String), so an unknown one is a perfectly valid
+// comparison that matches no row -- an empty result the caller cannot tell
+// from "this prefix is not carried in that family anywhere". Nothing
+// downstream will ever complain, so the check has to be in Go, and this is
+// what says so; checkRIB now makes the same check for rib.
 //
 // "vpn4" rather than a typo, deliberately: it is a real family token that a
 // real route table really does carry, just not this one. A caller pointing
