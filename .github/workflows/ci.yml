@@ -3,7 +3,7 @@
 # by buf breaking).
 #
 # Tool versions are pinned to exactly what the Makefile documents
-# (buf@v1.73.0, protoc-gen-go@v1.36.12) so CI's codegen/breaking-check output
+# (buf@v1.75.0, protoc-gen-go@v1.36.12) so CI's codegen/breaking-check output
 # can never silently drift from what a contributor's local `make generate`
 # produces.
 #
@@ -184,7 +184,7 @@ jobs:
 
       - name: install pinned buf/protoc-gen-go
         run: |
-          go install github.com/bufbuild/buf/cmd/buf@v1.73.0
+          go install github.com/bufbuild/buf/cmd/buf@v1.75.0
           go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
 
