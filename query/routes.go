@@ -330,10 +330,10 @@ func communityStrings(cs []uint32) []string {
 // address and a Covers set alongside a Prefix. Family's check has to live in
 // Go:
 // family is LowCardinality(String), so an unknown one would match nothing
-// and return the empty result a caller cannot tell from a correct one --
-// unlike RIB, whose Enum8 makes ClickHouse itself raise (see
-// unicastFamilies, and TestRoutesRejectsARibThatIsNotAnEnumMember for the
-// same argument made about rib).
+// and return the empty result a caller cannot tell from a correct one (see
+// unicastFamilies). An RIB that is not one of the enum's members is refused
+// the same way, for the same reason (see checkRIB, and
+// TestRoutesRejectsARibThatIsNotAnEnumMember).
 //
 // f.Limit caps the number of rows RETURNED, not the number matched -- 0
 // means no cap, so every caller written before this field existed asks

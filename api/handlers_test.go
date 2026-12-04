@@ -712,9 +712,8 @@ func TestHandlerPeers(t *testing.T) {
 
 	t.Run("a rib outside the contract's enum is 400, not 500", func(t *testing.T) {
 		// query's own ribColumn doc comment makes this the HTTP layer's
-		// job: an unknown Enum8 member does not compare false in
-		// ClickHouse, it raises, which would be a 500 for a failure the
-		// contract types as a 400.
+		// job: the contract types an unknown rib as a 400, and only this
+		// layer knows the request's shape well enough to say so.
 		requireError(t, s, "/v1/peers?rib=not_a_rib",
 			http.StatusBadRequest, ErrInvalidParam)
 	})

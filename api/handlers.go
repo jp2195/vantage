@@ -14,13 +14,14 @@
 // Two things, and they are the two query/ deliberately cannot do.
 //
 // The first is the contract's own vocabulary. ?rib= is validated HERE,
-// against query.ValidRIB, because an unknown Enum8 member does not compare
-// false in ClickHouse -- it raises, and that is a 500 for a failure
-// api/openapi.yaml types as a 400. query.ribColumn's doc comment makes this
-// split explicitly: a bad rib in a FILTER is the HTTP layer's to catch
-// because the HTTP layer has the enum; a bad rib inside a CURSOR is query's
-// to catch, because a cursor is opaque and no layer above can look into
-// one. The same argument covers ?limit=, ?type= and ?since=: they are text
+// against query.ValidRIB, so an unknown one is the 400 api/openapi.yaml
+// types it as. query refuses one as well (see its checkRIB), because
+// ClickHouse does not reliably raise on an unknown Enum8 member: depending
+// on the server it raises or quietly matches nothing. query.ribColumn's doc
+// comment makes the split explicit: a bad rib in a FILTER is the HTTP
+// layer's to report because the HTTP layer has the enum; a bad rib inside a
+// CURSOR is query's to catch, because a cursor is opaque and no layer above
+// can look into one. The same argument covers ?limit=, ?type= and ?since=: they are text
 // until this file turns them into a number, a uint8 and a time.
 //
 // The second is page size, and only as a ceiling. clampRIBLimit already

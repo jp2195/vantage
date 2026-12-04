@@ -1744,8 +1744,9 @@ func TestRIBPageRouterChangeIsNotCaughtByTheSessionPinAlone(t *testing.T) {
 // nothing in Go can be derived from (see its own doc comment). A copy that
 // drifts is not a loud failure here: an extra member would make this package
 // reject a cursor the database would have accepted, and a MISSING one would
-// let a cursor through to raise UNKNOWN_ELEMENT_OF_ENUM -- the exact 500 the
-// domain check exists to prevent. Reading the type back from the server ties
+// make checkRIB refuse a real rib and let a cursor through to raise
+// UNKNOWN_ELEMENT_OF_ENUM or match nothing -- the failures the domain check
+// exists to prevent. Reading the type back from the server ties
 // the copy to the column that will really accept or reject the value.
 //
 // All six route and link-state tables are checked, not one: they carry six

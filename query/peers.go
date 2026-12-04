@@ -409,8 +409,12 @@ func peersStatement(db string, pf PeerFilter) (string, []any) {
 // answer -- one row per (collector, router, peer, rib) either way -- it
 // drops the rows for the other ribs, which is what a caller asking "what
 // does loc_rib look like" wants and what a caller asking "how many peers
-// are there" must not do.
+// are there" must not do. An RIB that is not one of the enum's members is
+// refused with ErrBadFilter before any statement runs (see checkRIB).
 func (q *Q) Peers(ctx context.Context, f PeerFilter) ([]Peer, error) {
+	if err := checkRIB(f.RIB); err != nil {
+		return nil, err
+	}
 	sql, args := peersStatement(q.db, f)
 	rows, err := q.conn.Query(ctx, sql, args...)
 	if err != nil {
