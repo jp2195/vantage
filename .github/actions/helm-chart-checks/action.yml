@@ -13,7 +13,7 @@ name: Helm chart checks
 description: Lint and render the vantage chart with one Helm version, and assert its guards and defaults.
 inputs:
   helm-version:
-    description: The Helm release to install and test with, for example v4.3.0.
+    description: The Helm release to install and test with, for example v4.3.2.
     required: true
 runs:
   using: composite

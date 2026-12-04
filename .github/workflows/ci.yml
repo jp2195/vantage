@@ -338,8 +338,8 @@ jobs:
       - name: chart checks on Helm 3
         uses: ./.github/actions/helm-chart-checks # zizmor: ignore[self-repository]
         with:
-          helm-version: v3.22.0
+          helm-version: v3.22.1
       - name: chart checks on Helm 4
         uses: ./.github/actions/helm-chart-checks # zizmor: ignore[self-repository]
         with:
-          helm-version: v4.3.0
+          helm-version: v4.3.2
