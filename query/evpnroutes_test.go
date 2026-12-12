@@ -504,10 +504,9 @@ func TestEVPNRoutesRequiresPrefixRDOrRouter(t *testing.T) {
 // TestEVPNRoutesRejectsARouteTypeOutsideTheContract is the route_type
 // counterpart of TestRoutesRejectsAFamilyRouteUnicastCannotHold, and it
 // matters for the same reason: route_type is a bare UInt8 with no enum
-// behind it (contrast rib, whose Enum8 makes ClickHouse itself raise -- see
-// TestRoutesRejectsARibThatIsNotAnEnumMember), so an out-of-range value
-// matches nothing rather than raising and returns an empty result nobody can
-// tell from a correct one.
+// behind it, so an out-of-range value matches nothing rather than raising
+// and returns an empty result nobody can tell from a correct one. (rib's
+// Enum8 turned out not to raise reliably either; see checkRIB.)
 //
 // 12 is the case worth naming, and the bound moved to reach it. IANA
 // registers EVPN route types up to 11, and bgp/evpn.go sets RouteType

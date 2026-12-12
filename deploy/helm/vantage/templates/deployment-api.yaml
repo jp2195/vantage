@@ -44,7 +44,7 @@ spec:
       terminationGracePeriodSeconds: 75
       # See deployment-writer.yaml for the full rationale, restated briefly:
       # vantage-api's own image (Dockerfile.api, gcr.io/distroless/static-
-      # debian12) has no shell, so this init container runs schemaJob's
+      # debian13) has no shell, so this init container runs schemaJob's
       # ClickHouse image instead, copies the ConfigMap-sourced api.yaml onto
       # a shared emptyDir, and appends the two fields that come from Secrets:
       # clickhouse_dsn (for its username) and tokens. The ClickHouse password

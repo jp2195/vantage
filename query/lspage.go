@@ -4,9 +4,9 @@ import "reflect"
 
 // lsRibColumn is ribColumn for the link-state statements, which alias their
 // table (n, p, l) where the route statements use r. The domain matters: rib is
-// an Enum8, and a cursor value outside the enum raises rather than comparing
-// false, which turns a mangled cursor into a 500 for a failure the contract
-// types as a 400. See ribKeyCol.domain.
+// an Enum8, and a cursor value outside the enum does not reliably compare --
+// the server may raise, a 500 for a failure the contract types as a 400, or
+// compare it false and end the walk early. See ribKeyCol.domain.
 func lsRibColumn(alias string) ribKeyCol {
 	return ribKeyCol{col: alias + ".rib", want: reflect.TypeFor[string](), domain: ribMembers}
 }
