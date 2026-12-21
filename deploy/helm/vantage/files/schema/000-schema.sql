@@ -861,3 +861,76 @@ FROM
     FROM vantage.eor_events WHERE seq > 0
 )
 GROUP BY collector_id, router_ip, peer_ip, peer_rd, session_id, peer_session;
+
+-- The BGP sessions the archive currently has: one row per peer, as each
+-- collector sees it, whose newest BMP session holds it up. A session whose
+-- collector has restarted since is over and is not here. One whose collector
+-- has only gone quiet is, and last_beat says when that collector was last
+-- heard from (1970 for never), so a reader can decide how old is too old.
+CREATE VIEW IF NOT EXISTS vantage.live_peers AS
+SELECT p.collector_id AS collector_id, p.router_ip AS router_ip, p.peer_ip AS peer_ip,
+       p.peer_rd AS peer_rd, p.session_id AS session_id,
+       max(p.peer_session) AS peer_session, any(cur.last_beat) AS last_beat
+FROM vantage.peer_current AS p
+INNER JOIN
+(
+    SELECT s.collector_id AS collector_id, s.router_ip AS router_ip, s.sid AS sid,
+           b.last_beat AS last_beat
+    FROM
+    (
+        SELECT collector_id, router_ip, max(session_id) AS sid
+        FROM vantage.peer_current GROUP BY collector_id, router_ip
+    ) AS s
+    LEFT JOIN
+    (
+        SELECT collector_id, toUnixTimestamp64Nano(max(started_at)) AS started,
+               max(inserted_at) AS last_beat
+        FROM vantage.collector_beats GROUP BY collector_id
+    ) AS b ON b.collector_id = s.collector_id
+    WHERE s.sid >= b.started
+) AS cur ON cur.collector_id = p.collector_id AND cur.router_ip = p.router_ip AND cur.sid = p.session_id
+GROUP BY p.collector_id, p.router_ip, p.peer_ip, p.peer_rd, p.session_id
+HAVING argMax(p.kind, (p.peer_session, p.seq, p.stream_seq)) = 'up';
+
+-- The routing table as it is now, one view per route family: the newest row of
+-- each route, with every column of the route table and three more.
+--
+--   session_current  the row came in the BGP session its peer has now. A row
+--                    from an earlier session, or whose peer is down, is 0:
+--                    BMP never withdraws those routes.
+--   is_live          session_current, and the row is not a withdrawal. This is
+--                    the filter for "the routes a router holds".
+--   last_beat        when the row's collector was last heard from; see
+--                    live_peers.
+--
+-- These are for readers outside this repository's query/ package: the Grafana
+-- dashboards, and anything else that needs the routing table from SQL. The
+-- current tables behind them are an implementation detail and change with the
+-- schema version; these columns do not. A route two collectors both see is a
+-- row from each.
+CREATE VIEW IF NOT EXISTS vantage.route_unicast_state AS
+SELECT r.*, toUInt8(p.session_id != 0) AS session_current,
+       toUInt8(p.session_id != 0 AND r.is_withdraw = 0) AS is_live, p.last_beat AS last_beat
+FROM (SELECT * FROM vantage.route_unicast_current FINAL) AS r
+LEFT JOIN vantage.live_peers AS p USING (collector_id, router_ip, peer_ip, peer_rd, session_id, peer_session);
+
+CREATE VIEW IF NOT EXISTS vantage.route_vpn_state AS
+SELECT r.*, toUInt8(p.session_id != 0) AS session_current,
+       toUInt8(p.session_id != 0 AND r.is_withdraw = 0) AS is_live, p.last_beat AS last_beat
+FROM (SELECT * FROM vantage.route_vpn_current FINAL) AS r
+LEFT JOIN vantage.live_peers AS p USING (collector_id, router_ip, peer_ip, peer_rd, session_id, peer_session);
+
+CREATE VIEW IF NOT EXISTS vantage.route_evpn_state AS
+SELECT r.*, toUInt8(p.session_id != 0) AS session_current,
+       toUInt8(p.session_id != 0 AND r.is_withdraw = 0) AS is_live, p.last_beat AS last_beat
+FROM
+(
+    -- The ESI is part of the route only for types 1 and 4. On any other it is
+    -- an attribute the current table's key also holds, so one route can have a
+    -- row for each ESI it has had, and one for its withdrawal, which has none.
+    SELECT * FROM vantage.route_evpn_current
+    ORDER BY seq DESC, stream_seq DESC
+    LIMIT 1 BY collector_id, router_ip, session_id, peer_ip, peer_rd, rib, route_type, rd, prefix, mac, ip,
+               ethernet_tag, if(route_type IN (1, 4), esi, ''), path_id, nlri_hash
+) AS r
+LEFT JOIN vantage.live_peers AS p USING (collector_id, router_ip, peer_ip, peer_rd, session_id, peer_session);

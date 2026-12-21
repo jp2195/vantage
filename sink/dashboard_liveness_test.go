@@ -251,7 +251,7 @@ func (c *peerStatusCounts) add(state string) {
 
 // psInnerGrouping is the panel's per-view grouping, where a WHERE scoping it
 // to a fixture belongs: the panel resolves each view before merging them.
-const psInnerGrouping = "GROUP BY collector_id, router_ip, peer_ip, rib, sid"
+const psInnerGrouping = "GROUP BY collector_id, router_ip, peer_ip, peer_rd, rib, sid"
 
 // peerStatusFor runs "Peer status" scoped to routers and to this run's
 // collectors, so no other fixture's peers are counted.
