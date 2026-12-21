@@ -21,7 +21,7 @@ the IETF GROW list, establish a version signature.
 | `QK_TS_ZERO` | per-peer-header | Router sends an all-zero timestamp in the BMP per-peer header (RFC 7854 §4.2), seen historically on IOS-XR | D | Collector substitutes its own receive time for the event's router-side timestamp | `PARSE_FLAG_TS_COLLECTOR_FALLBACK` | handled; corpus pending |
 | `QK_ADDPATH_HEURISTIC` | peer-up | NLRI parse fails under the capabilities negotiated in Peer-Up's OPENs — a router with missing or self-contradictory add-path capabilities | D | Add-path wire format decided **structurally** (by inspecting the NLRI bytes) rather than trusted from negotiated capabilities alone | `PARSE_FLAG_ADDPATH_HEURISTIC` | handled; corpus pending |
 | `QK_VERSION_UNPARSED` | init-tlv | Initiation's sysDescr TLV is present but doesn't match any of this repo's per-vendor version-parsing schemes (IOS-XR `7.9.2`-style, NX-OS `10.2(3)F`-style, FRR `FRRouting 10.3`-style; no other vendor has a scheme) | D | Matching degrades to **vendor-only** for the rest of the session — the safe direction, since it widens which quirks may apply rather than narrowing | `PARSE_FLAG_VERSION_UNPARSED` | handled; no corpus needed (this quirk fires on the *absence* of a recognized version scheme, not a specific vendor sample) |
-| `QK_CAPS_MISSING` | peer-up | Route Monitoring arrives for a peer with no negotiated capabilities on record right now: the collector never saw a Peer-Up for it, its most recent state was a Peer-Down (a flap), or a Peer-Up did arrive but its embedded OPENs were unparseable | D | Session proceeds with a **zero-value capability set** (no add-path, no 4-byte-ASN, no MP) rather than refusing to parse | `PARSE_FLAG_CAPS_MISSING` | handled; corpus pending |
+| `QK_CAPS_MISSING` | peer-up | Route Monitoring arrives for a peer with no negotiated capabilities on record right now: the collector never saw a Peer-Up for it, its most recent state was a Peer-Down (a flap), or a Peer-Up did arrive but its embedded OPENs were unparseable | D | Session proceeds with a **zero-value capability set** (no add-path, no MP) rather than refusing to parse; the AS number width comes from the per-peer header and is still known | `PARSE_FLAG_CAPS_MISSING` | handled; corpus pending |
 
 ## What "handled" means here
 
@@ -51,7 +51,7 @@ provenance should:
 - Treat `PARSE_FLAG_VERSION_UNPARSED` as "this router's quirk profile is
   wider than necessary" — a signal for humans (is a new sysDescr format from
   a NOS upgrade worth a registry entry?) more than for automated consumers.
-- Six more flags are not quirks and have no registry entry. They record
+- Seven more flags are not quirks and have no registry entry. They record
   what the parser did with bytes it could not take at face value:
   - `PARSE_FLAG_TREAT_AS_WITHDRAW_7606`: an UPDATE carried a malformed
     attribute that RFC 7606 says makes the route a withdrawal (ORIGIN,
@@ -59,6 +59,11 @@ provenance should:
     MP_UNREACH), so its prefixes were archived as withdrawn. A route that
     disappears with this flag was withdrawn by vantage's reading of a
     malformed UPDATE, not by the router's intent; check the router.
+  - `PARSE_FLAG_AS_PATH_WIDTH_FALLBACK`: the BMP per-peer header said
+    AS_PATH holds AS numbers of one width, the UPDATE did not parse that way,
+    and it did at the width the peer negotiated, which was used. The path is
+    good; the router states the width wrongly, which is worth reporting to
+    its vendor. No router in the capture corpus does this.
   - `PARSE_FLAG_ATTR_DISCARDED_7606`: a malformed attribute that does not
     affect route selection was discarded under RFC 7606 and the route kept.
     The discarded bytes stay on the event as an unknown attribute.

@@ -28,6 +28,10 @@ enum ParseFlag {
   // NLRI/attribute here decoded successfully; only one of its TLVs did not.
   // The raw TLV bytes are preserved in unknown_tlvs.
   PARSE_FLAG_LS_TLV_UNKNOWN = 10;
+  // The UPDATE did not parse with AS_PATH's AS numbers at the width the
+  // per-peer header's A flag states (RFC 7854 4.2), and did at the width the
+  // peer negotiated, which was used instead.
+  PARSE_FLAG_AS_PATH_WIDTH_FALLBACK = 11;
 }
 
 enum PeerType {

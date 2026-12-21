@@ -607,6 +607,34 @@ func foldTreatAsWithdraw(u *bgp.Update) {
 	u.LsPrefixes = nil
 }
 
+// parseMirroredUpdate parses the UPDATE of a Route Monitoring message, taking
+// AS_PATH's AS number width from ph's A flag rather than from caps.
+//
+// The flag is the router's statement about these bytes. The capability is
+// about the session the UPDATE first crossed, and a router that re-encodes
+// what it mirrors breaks the link between the two: read at the negotiated
+// width, a 4-byte path from a 2-byte peer is malformed, and RFC 7606 turns
+// its live routes into withdrawals. The capability is also unknown whenever
+// the Peer Up was missed, while the flag is in every message.
+//
+// A router that states the wrong width gets a second reading at the
+// negotiated one, which is 2 bytes when nothing is known to have been
+// negotiated. It is taken only if it leaves the routes standing where the
+// first did not, and fellBack reports it.
+func parseMirroredUpdate(body []byte, ph bmp.PeerHeader, caps bgp.Caps) (u *bgp.Update, fellBack bool, err error) {
+	negotiated := caps.FourByteAS
+	caps.FourByteAS = !ph.TwoByteASPath()
+	u, err = bgp.ParseUpdate(body, caps)
+	if err != nil || !u.TreatAsWithdraw || negotiated == caps.FourByteAS {
+		return u, false, err
+	}
+	caps.FourByteAS = negotiated
+	if again, aerr := bgp.ParseUpdate(body, caps); aerr == nil && !again.TreatAsWithdraw {
+		return again, true, nil
+	}
+	return u, false, nil
+}
+
 func (s *Session) handleRM(m bmp.Msg) []Event {
 	ph, rest, err := bmp.ParsePeerHeader(m.Payload)
 	if err != nil {
@@ -666,9 +694,12 @@ func (s *Session) handleRM(m bmp.Msg) []Event {
 			extra = append(extra, quirk.FlagFor(quirk.QkCapsMissing))
 		}
 	}
-	u, perr := bgp.ParseUpdate(rest[19:], caps)
+	u, fellBack, perr := parseMirroredUpdate(rest[19:], ph, caps)
 	if perr != nil {
 		return []Event{s.rawEvent(m, perr)}
+	}
+	if fellBack {
+		extra = append(extra, vantagev1.ParseFlag_PARSE_FLAG_AS_PATH_WIDTH_FALLBACK)
 	}
 	if u.TreatAsWithdraw {
 		foldTreatAsWithdraw(u)
