@@ -138,3 +138,21 @@ func TestDecodeLsLinkIPv6Addresses(t *testing.T) {
 		t.Errorf("dual-stack link = %+v", l)
 	}
 }
+
+// TestDecodeLsLinkNestedIPv6TLV: a node descriptor's undecoded sub-TLVs share
+// LsLinkNLRI.Unknown with the link's own. One numbered like the link's IPv6
+// address TLV must not be taken for it, whatever its length.
+func TestDecodeLsLinkNestedIPv6TLV(t *testing.T) {
+	for _, n := range []int{0, 3, 16} {
+		local := append(lsTLVBytes(nil, 515, []byte{10, 255, 0, 1}), lsTLVBytes(nil, 261, make([]byte, n))...)
+		v := append([]byte{3, 0, 0, 0, 0, 0, 0, 0, 0}, lsTLVBytes(nil, 256, local)...)
+		v = append(v, lsTLVBytes(nil, 257, lsTLVBytes(nil, 515, []byte{10, 255, 0, 2}))...)
+		_, links, _, _, err := DecodeLsNLRI(lsTLVBytes(nil, 2, v))
+		if err != nil || len(links) != 1 {
+			t.Fatalf("%d bytes: links %v, err %v", n, links, err)
+		}
+		if links[0].LocalIfAddr.IsValid() {
+			t.Errorf("%d bytes: a node sub-TLV became the link's address %v", n, links[0].LocalIfAddr)
+		}
+	}
+}

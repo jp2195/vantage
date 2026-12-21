@@ -365,6 +365,7 @@ func decodeLsLink(v []byte) (LsLinkNLRI, error) {
 		return LsLinkNLRI{}, err
 	}
 	l := LsLinkNLRI{Protocol: proto, Identifier: id, Unknown: map[uint16][]byte{}}
+	var local6, remote6 netip.Addr
 	err = walkTLVs(rest, func(typ uint16, val []byte) error {
 		switch typ {
 		case lsTLVLocalNodeDesc:
@@ -410,9 +411,15 @@ func decodeLsLink(v []byte) (LsLinkNLRI, error) {
 			if len(val) != 16 {
 				return fmt.Errorf("ls link descriptor: IPv6 address TLV (%d) is %d bytes, want 16", typ, len(val))
 			}
-			// Resolved below, once it is known whether the link has an
-			// IPv4 address on this side.
-			l.Unknown[typ] = append([]byte(nil), val...)
+			// Kept apart until it is known whether the link has an IPv4
+			// address on this side. Not in l.Unknown, where a node
+			// descriptor's sub-TLV of the same number, and of any length,
+			// could take its place.
+			if typ == lsTLVIPv6IfAddr {
+				local6 = netip.AddrFrom16([16]byte(val))
+			} else {
+				remote6 = netip.AddrFrom16([16]byte(val))
+			}
 		case lsTLVLinkLocalRemID:
 			// RFC 9552 §5.2.2: Local Identifier(4) Remote Identifier(4), so
 			// always 8 bytes. 0/0 on a wrong width used to be silently
@@ -439,12 +446,20 @@ func decodeLsLink(v []byte) (LsLinkNLRI, error) {
 	if err != nil {
 		return LsLinkNLRI{}, err
 	}
-	for typ, addr := range map[uint16]*netip.Addr{
-		lsTLVIPv6IfAddr: &l.LocalIfAddr, lsTLVIPv6NeighAddr: &l.RemoteIfAddr,
+	for _, side := range []struct {
+		typ  uint16
+		addr *netip.Addr
+		six  netip.Addr
+	}{
+		{lsTLVIPv6IfAddr, &l.LocalIfAddr, local6},
+		{lsTLVIPv6NeighAddr, &l.RemoteIfAddr, remote6},
 	} {
-		if v, ok := l.Unknown[typ]; ok && !addr.IsValid() {
-			*addr = netip.AddrFrom16([16]byte(v))
-			delete(l.Unknown, typ)
+		switch {
+		case !side.six.IsValid():
+		case side.addr.IsValid():
+			l.Unknown[side.typ] = side.six.AsSlice()
+		default:
+			*side.addr = side.six
 		}
 	}
 	// See decodeLsNode: a missing IGP router-id on either end -- whether the
