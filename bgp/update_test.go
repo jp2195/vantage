@@ -1907,7 +1907,7 @@ func TestParseUpdateMPReachMalformedNextHopLengthUnknownFamilyFlagsUnknownFamily
 // TestParseUpdateEvpnUntypedKeepsRaw pins the other half of the policy: an
 // EVPN route type this decoder does not type keeps its bytes and flags.
 func TestParseUpdateEvpnUntypedKeepsRaw(t *testing.T) {
-	nlri := append([]byte{4, 8}, 1, 2, 3, 4, 5, 6, 7, 8)
+	nlri := append([]byte{6, 8}, 1, 2, 3, 4, 5, 6, 7, 8)
 	v := []byte{0x00, 0x19, 0x46, 0x04, 0x0A, 0x00, 0x00, 0x09, 0x00}
 	v = append(v, nlri...)
 	body := buildBody(nil, buildAttr(0x80, attrMPReach, v), nil)
@@ -1916,7 +1916,7 @@ func TestParseUpdateEvpnUntypedKeepsRaw(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(u.EvpnAnnounced) != 1 || u.EvpnAnnounced[0].RouteType != 4 {
+	if len(u.EvpnAnnounced) != 1 || u.EvpnAnnounced[0].RouteType != 6 {
 		t.Fatalf("evpn = %+v", u.EvpnAnnounced)
 	}
 	// The next hop here is a valid 4-byte EVPN next hop and must still be
@@ -2025,7 +2025,7 @@ func TestParseUpdateMPUnreachVpn4Typed(t *testing.T) {
 // existed (the MP_REACH twin of that mutation does fail a test, so only the
 // unreach side was unpinned).
 func TestParseUpdateMPUnreachEvpnUntypedKeepsRaw(t *testing.T) {
-	nlri := evpnEntry(4, []byte{1, 2, 3, 4, 5, 6, 7, 8}) // route type 4: not currently decoded
+	nlri := evpnEntry(6, []byte{1, 2, 3, 4, 5, 6, 7, 8}) // route type 6: not currently decoded
 	val := mpUnreachVal(FamilyEVPN, nlri)
 	attr := buildAttr(0x80, attrMPUnreach, val)
 	body := buildBody(nil, attr, nil)
@@ -2034,7 +2034,7 @@ func TestParseUpdateMPUnreachEvpnUntypedKeepsRaw(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(u.EvpnWithdrawn) != 1 || u.EvpnWithdrawn[0].RouteType != 4 {
+	if len(u.EvpnWithdrawn) != 1 || u.EvpnWithdrawn[0].RouteType != 6 {
 		t.Fatalf("evpn withdrawn = %+v", u.EvpnWithdrawn)
 	}
 	if len(u.RawUnreach) == 0 {

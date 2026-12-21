@@ -16,6 +16,9 @@ const (
 
 const PeerHeaderLen = 42
 
+// Peer flags. RFC 9069 4.2 gives a Loc-RIB peer (type 3) its own flags byte,
+// in which 0x80 means the Loc-RIB is filtered and every other bit is
+// reserved, so each accessor below answers false for a Loc-RIB peer.
 const (
 	flagV = 0x80 // peer address is IPv6
 	flagL = 0x40 // post-policy
@@ -35,24 +38,25 @@ type PeerHeader struct {
 	Timestamp     time.Time // zero if the router sent ts=0 (QK_TS_ZERO)
 }
 
-func (p PeerHeader) IPv6() bool       { return p.Flags&flagV != 0 }
-func (p PeerHeader) PostPolicy() bool { return p.Flags&flagL != 0 }
+func (p PeerHeader) flag(bit uint8) bool {
+	return p.Type != PeerTypeLocRIB && p.Flags&bit != 0
+}
+
+func (p PeerHeader) IPv6() bool       { return p.flag(flagV) }
+func (p PeerHeader) PostPolicy() bool { return p.flag(flagL) }
 
 // TwoByteASPath reports RFC 7854 4.2's A flag: AS_PATH in this message uses
 // the legacy 2-byte format. It describes the message, not what the peer
 // negotiated: FRR and IOS-XE mirror a 4-byte path, A clear, from a peer that
-// declined 4-byte AS numbers. A Loc-RIB peer has no such flag (RFC 9069 4.2
-// reserves the bit) and always encodes 4 bytes.
-func (p PeerHeader) TwoByteASPath() bool {
-	return p.Type != PeerTypeLocRIB && p.Flags&flagA != 0
-}
+// declined 4-byte AS numbers. A Loc-RIB peer always encodes 4 bytes.
+func (p PeerHeader) TwoByteASPath() bool { return p.flag(flagA) }
 
 // AdjRIBOut reports RFC 8671's O flag: this message describes routes the
 // router *sent* to the peer, not routes it received. Combined with
 // PostPolicy it gives the four RIB streams a router may mirror
 // concurrently for one neighbor -- pre- and post-policy adj-RIB-in, and
 // pre- and post-policy adj-RIB-out.
-func (p PeerHeader) AdjRIBOut() bool { return p.Flags&flagO != 0 }
+func (p PeerHeader) AdjRIBOut() bool { return p.flag(flagO) }
 
 // ParsePeerHeader parses the fixed 42-byte per-peer header from the front of
 // b, returning the parsed header and the remaining bytes.
@@ -98,9 +102,12 @@ func (p PeerHeader) Append(dst []byte) []byte {
 	// flagV bit. Is4In6 addresses (e.g. ::ffff:10.0.0.9) are IPv6 as far as
 	// netip.Addr equality is concerned, so they are encoded as full 16-byte
 	// addresses with flagV set, distinguishing them from genuine IPv4.
-	flags := p.Flags &^ flagV
-	if p.Addr.Is6() {
-		flags |= flagV
+	flags := p.Flags
+	if p.Type != PeerTypeLocRIB {
+		flags &^= flagV
+		if p.Addr.Is6() {
+			flags |= flagV
+		}
 	}
 	dst = append(dst, p.Type, flags)
 	dst = binary.BigEndian.AppendUint64(dst, p.Distinguisher)

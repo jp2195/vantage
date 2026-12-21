@@ -632,7 +632,7 @@ func (x *VpnPrefix) GetLabels() []uint32 {
 	return nil
 }
 
-// EvpnRoute is one EVPN NLRI (RFC 7432 §7). Route types 2, 3 and 5 are decoded
+// EvpnRoute is one EVPN NLRI (RFC 7432 §7). Route types 1 to 5 are decoded
 // into typed fields; every other type is carried in raw with route_type tagged.
 type EvpnRoute struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -641,7 +641,7 @@ type EvpnRoute struct {
 	PathId        uint32                 `protobuf:"varint,3,opt,name=path_id,json=pathId,proto3" json:"path_id,omitempty"`
 	Mac           string                 `protobuf:"bytes,4,opt,name=mac,proto3" json:"mac,omitempty"`                                          // type 2, "aa:bb:cc:dd:ee:ff"
 	Ip            string                 `protobuf:"bytes,5,opt,name=ip,proto3" json:"ip,omitempty"`                                            // type 2, may be empty (MAC-only advertisement)
-	OriginatingIp string                 `protobuf:"bytes,6,opt,name=originating_ip,json=originatingIp,proto3" json:"originating_ip,omitempty"` // type 3
+	OriginatingIp string                 `protobuf:"bytes,6,opt,name=originating_ip,json=originatingIp,proto3" json:"originating_ip,omitempty"` // types 3 and 4
 	Prefix        string                 `protobuf:"bytes,7,opt,name=prefix,proto3" json:"prefix,omitempty"`                                    // type 5, CIDR text
 	GatewayIp     string                 `protobuf:"bytes,8,opt,name=gateway_ip,json=gatewayIp,proto3" json:"gateway_ip,omitempty"`             // type 5
 	EthernetTag   uint32                 `protobuf:"varint,9,opt,name=ethernet_tag,json=ethernetTag,proto3" json:"ethernet_tag,omitempty"`

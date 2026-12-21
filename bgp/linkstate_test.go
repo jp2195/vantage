@@ -207,7 +207,7 @@ func TestDecodeLsNLRICountsUndecodedTypes(t *testing.T) {
 // lsTLVBytes appends one Type(2) Length(2) Value TLV, mirroring walkTLVs'
 // wire shape -- a small local builder rather than more hex string literals,
 // so the tests below can splice in TLV types that have no real captured
-// example (261/263, and a nested descriptor sub-TLV).
+// example (263, and a nested descriptor sub-TLV).
 func lsTLVBytes(b []byte, typ uint16, val []byte) []byte {
 	b = binary.BigEndian.AppendUint16(b, typ)
 	b = binary.BigEndian.AppendUint16(b, uint16(len(val)))
@@ -215,18 +215,14 @@ func lsTLVBytes(b []byte, typ uint16, val []byte) []byte {
 }
 
 // TestDecodeLsNLRIKeepsUnknownLinkTLVs covers the Link-NLRI-level half: a
-// TLV this build does not recognize (261, IPv6 Interface Address -- a real
-// TLV RFC 9552 §5.2.2 defines but this build does not decode, no
-// IPv6-IGP capture exists yet) at the Link NLRI's own top level must be
-// preserved in Unknown, not silently dropped -- which mattered most for a
-// link on an IPv6-only IGP, which would otherwise decode with NO interface
-// identity at all and nothing indicating why.
+// TLV this build does not decode (263, Multi-Topology ID) at the Link NLRI's
+// own top level must be preserved in Unknown, not silently dropped.
 func TestDecodeLsNLRIKeepsUnknownLinkTLVs(t *testing.T) {
 	b, err := hex.DecodeString(linkNLRIHex)
 	if err != nil {
 		t.Fatal(err)
 	}
-	extra := lsTLVBytes(nil, 261, []byte{0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1})
+	extra := lsTLVBytes(nil, 263, []byte{0, 2})
 	patched := append([]byte{}, b...)
 	patched = append(patched, extra...)
 	// Grow the outer Link NLRI's own length field (bytes [2:4]) to match, or
@@ -242,12 +238,12 @@ func TestDecodeLsNLRIKeepsUnknownLinkTLVs(t *testing.T) {
 	if len(links) != 1 {
 		t.Fatalf("got %d links, want 1", len(links))
 	}
-	got, ok := links[0].Unknown[261]
+	got, ok := links[0].Unknown[263]
 	if !ok {
-		t.Fatalf("unknown TLV 261 was dropped; Unknown = %v", links[0].Unknown)
+		t.Fatalf("unknown TLV 263 was dropped; Unknown = %v", links[0].Unknown)
 	}
-	if len(got) != 16 {
-		t.Errorf("Unknown[261] = %x, want the 16-byte value preserved verbatim", got)
+	if !bytes.Equal(got, []byte{0, 2}) {
+		t.Errorf("Unknown[263] = %x, want the value preserved verbatim", got)
 	}
 }
 
@@ -650,10 +646,10 @@ func TestParseUpdateFlagsUnknownLsNLRITLV(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Append an unrecognized top-level Link NLRI TLV (261) and grow the
+	// Append an unrecognized top-level Link NLRI TLV (263) and grow the
 	// outer Link NLRI's length field to match -- same construction as
 	// TestDecodeLsNLRIKeepsUnknownLinkTLVs.
-	extra := lsTLVBytes(nil, 261, []byte{0x20, 0x01, 0x0d, 0xb8})
+	extra := lsTLVBytes(nil, 263, []byte{0, 2})
 	patched := append([]byte{}, nlri...)
 	patched = append(patched, extra...)
 	oldLen := binary.BigEndian.Uint16(patched[2:4])

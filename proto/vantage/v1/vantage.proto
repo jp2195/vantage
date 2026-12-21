@@ -94,7 +94,7 @@ message VpnPrefix {
   repeated uint32 labels = 4;
 }
 
-// EvpnRoute is one EVPN NLRI (RFC 7432 §7). Route types 2, 3 and 5 are decoded
+// EvpnRoute is one EVPN NLRI (RFC 7432 §7). Route types 1 to 5 are decoded
 // into typed fields; every other type is carried in raw with route_type tagged.
 message EvpnRoute {
   uint32 route_type = 1;
@@ -102,7 +102,7 @@ message EvpnRoute {
   uint32 path_id = 3;
   string mac = 4;              // type 2, "aa:bb:cc:dd:ee:ff"
   string ip = 5;               // type 2, may be empty (MAC-only advertisement)
-  string originating_ip = 6;   // type 3
+  string originating_ip = 6;   // types 3 and 4
   string prefix = 7;           // type 5, CIDR text
   string gateway_ip = 8;       // type 5
   uint32 ethernet_tag = 9;

@@ -225,10 +225,8 @@ func commonColumns(env *vantagev1.Envelope, streamSeq uint64) envelope {
 // receive" silently include routes nobody sent us. RFC 9069 §4.2 also
 // redefines the flags byte for this peer type, leaving L and O reserved, so
 // acting on them here would scatter one Loc-RIB peer across four rib values
-// on whatever junk a sender left in those bits. subjects.ribDirection and
-// collector.adjRIBOut exclude the peer type for the same reason; all three
-// must agree, since they key the subject, the parse capabilities and the
-// column.
+// on whatever junk a sender left in those bits. bmp.PeerHeader's accessors
+// answer false for the peer type for the same reason.
 func ribName(p *vantagev1.PeerId) string {
 	if p.GetType() == vantagev1.PeerType_PEER_TYPE_LOC_RIB {
 		return "loc_rib"

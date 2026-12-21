@@ -61,6 +61,8 @@ const (
 	lsTLVLinkLocalRemID = 258
 	lsTLVIPv4IfAddr     = 259
 	lsTLVIPv4NeighAddr  = 260
+	lsTLVIPv6IfAddr     = 261
+	lsTLVIPv6NeighAddr  = 262
 
 	// Prefix-descriptor TLVs (RFC 9552 SS5.2.3). 263 (Multi-Topology ID) is
 	// accepted and kept raw, and real examples exist. Measured through the
@@ -114,10 +116,14 @@ type LsNodeNLRI struct {
 }
 
 type LsLinkNLRI struct {
-	Protocol     uint8
-	Identifier   uint64
-	Local        LsNodeDescriptor
-	Remote       LsNodeDescriptor
+	Protocol   uint8
+	Identifier uint64
+	Local      LsNodeDescriptor
+	Remote     LsNodeDescriptor
+	// LocalIfAddr and RemoteIfAddr are the IPv4 interface and neighbor
+	// addresses (TLVs 259 and 260), or the IPv6 ones (261 and 262) on a link
+	// that has no IPv4 address on that side. A link that carries both keeps
+	// its IPv6 address in Unknown.
 	LocalIfAddr  netip.Addr
 	RemoteIfAddr netip.Addr
 	LinkLocalID  uint32
@@ -129,8 +135,8 @@ type LsLinkNLRI struct {
 	// collector.lsLinkMessage for how the two are reconciled.
 	HasLinkID bool
 	// Unknown: see LsNodeNLRI.Unknown -- this Link NLRI's own top-level TLVs
-	// (261/262 IPv6 interface/neighbor address, 263 Multi-Topology ID, and
-	// any genuinely unrecognized type) plus both node descriptors' nested
+	// (263 Multi-Topology ID, 261/262 on a link that has IPv4 addresses too,
+	// and any genuinely unrecognized type) plus both node descriptors' nested
 	// sub-TLVs, all merged into one map for the same reason.
 	Unknown map[uint16][]byte
 }
@@ -400,6 +406,13 @@ func decodeLsLink(v []byte) (LsLinkNLRI, error) {
 				return fmt.Errorf("ls link descriptor: IPv4 neighbor address TLV (%d) is %d bytes, want 4", typ, len(val))
 			}
 			l.RemoteIfAddr = netip.AddrFrom4([4]byte(val))
+		case lsTLVIPv6IfAddr, lsTLVIPv6NeighAddr:
+			if len(val) != 16 {
+				return fmt.Errorf("ls link descriptor: IPv6 address TLV (%d) is %d bytes, want 16", typ, len(val))
+			}
+			// Resolved below, once it is known whether the link has an
+			// IPv4 address on this side.
+			l.Unknown[typ] = append([]byte(nil), val...)
 		case lsTLVLinkLocalRemID:
 			// RFC 9552 §5.2.2: Local Identifier(4) Remote Identifier(4), so
 			// always 8 bytes. 0/0 on a wrong width used to be silently
@@ -416,20 +429,23 @@ func decodeLsLink(v []byte) (LsLinkNLRI, error) {
 			l.LinkRemoteID = binary.BigEndian.Uint32(val[4:])
 			l.HasLinkID = true
 		default:
-			// 261 (IPv6 Interface Address), 262 (IPv6 Neighbor Address)
-			// and 263 (Multi-Topology ID) are real TLVs this build does
-			// not decode -- no IPv6-IGP capture exists yet to test a
-			// decoder against -- plus any genuinely unknown type. Both
-			// used to vanish with no record; a link on an IPv6-only IGP
-			// decoded with NO interface identity at all and nothing
-			// indicating why. Preserved raw and merged with the node
-			// descriptors' unknown sub-TLVs (see LsLinkNLRI.Unknown).
+			// 263 (Multi-Topology ID) and any genuinely unknown type,
+			// preserved raw and merged with the node descriptors' unknown
+			// sub-TLVs (see LsLinkNLRI.Unknown).
 			l.Unknown[typ] = append([]byte(nil), val...)
 		}
 		return nil
 	})
 	if err != nil {
 		return LsLinkNLRI{}, err
+	}
+	for typ, addr := range map[uint16]*netip.Addr{
+		lsTLVIPv6IfAddr: &l.LocalIfAddr, lsTLVIPv6NeighAddr: &l.RemoteIfAddr,
+	} {
+		if v, ok := l.Unknown[typ]; ok && !addr.IsValid() {
+			*addr = netip.AddrFrom16([16]byte(v))
+			delete(l.Unknown, typ)
+		}
 	}
 	// See decodeLsNode: a missing IGP router-id on either end -- whether the
 	// Local/Remote Node Descriptor TLV (256/257) never appeared or its

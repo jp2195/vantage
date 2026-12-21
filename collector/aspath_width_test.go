@@ -113,3 +113,32 @@ func TestCorpusHasNoTreatAsWithdraw(t *testing.T) {
 		}
 	}
 }
+
+// TestSessionMixedFamilyUpdateBecomesOneEventPerFamily: a subject and an
+// envelope each name one family, so IPv4 routes that share an UPDATE with
+// IPv6 ones must not be published as IPv6.
+func TestSessionMixedFamilyUpdateBecomesOneEventPerFamily(t *testing.T) {
+	s := newTestSession()
+	c := fullCaps()
+	s.Handle(mustMsg(t, bmptest.PeerUp(peerHdr(), netip.MustParseAddr("10.0.0.1"), 179, 33001, c, c, 65000, 65001)))
+	evs := s.Handle(mustMsg(t, bmptest.RouteMonitoring(peerHdr(), bgp.BuildUpdate{
+		Withdrawn: []bgp.Prefix{{Prefix: netip.MustParsePrefix("192.0.2.0/24")}},
+		ASPath:    []uint32{65001}, FourByteAS: true,
+		MP: &bgp.BuildMP{Family: bgp.FamilyIPv6U, NextHop: netip.MustParseAddr("2001:db8::9"),
+			PlainAnnounced: []bgp.Prefix{{Prefix: netip.MustParsePrefix("2001:db8:1::/48")}}},
+	})))
+	if len(evs) != 2 {
+		t.Fatalf("got %d events, want one per family: %+v", len(evs), evs)
+	}
+	v4, v6 := evs[0], evs[1]
+	if r := v4.Env.GetRoute(); r.GetFamily().GetAfi() != 1 || len(r.GetWithdrawn()) != 1 || len(r.GetAnnounced()) != 0 {
+		t.Errorf("ipv4 event = %+v", r)
+	}
+	if r := v6.Env.GetRoute(); r.GetFamily().GetAfi() != 2 || len(r.GetAnnounced()) != 1 || len(r.GetWithdrawn()) != 0 {
+		t.Errorf("ipv6 event = %+v", r)
+	}
+	if v4.Subject == v6.Subject || v4.MsgID == v6.MsgID || v6.Env.Seq != v4.Env.Seq+1 {
+		t.Errorf("events are not distinct messages: %q %q, %q %q, seq %d then %d",
+			v4.Subject, v6.Subject, v4.MsgID, v6.MsgID, v4.Env.Seq, v6.Env.Seq)
+	}
+}

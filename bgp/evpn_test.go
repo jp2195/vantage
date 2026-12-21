@@ -226,14 +226,14 @@ func TestParseEvpnType5IPv6(t *testing.T) {
 // not type still flows losslessly, tagged, and reports anyUntyped.
 func TestParseEvpnUntypedCarriedRaw(t *testing.T) {
 	val := []byte{1, 2, 3, 4, 5, 6, 7, 8}
-	got, untyped, err := parseEvpnNLRI(evpnEntry(4, val), false)
+	got, untyped, err := parseEvpnNLRI(evpnEntry(6, val), false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !untyped {
 		t.Fatal("an undecoded route type must report anyUntyped")
 	}
-	if len(got) != 1 || got[0].RouteType != 4 || string(got[0].Raw) != string(val) {
+	if len(got) != 1 || got[0].RouteType != 6 || string(got[0].Raw) != string(val) {
 		t.Fatalf("route = %+v", got[0])
 	}
 }
@@ -422,9 +422,8 @@ func FuzzParseEvpnNLRI(f *testing.F) {
 	})
 }
 
-// TestAppendEvpnNLRIRoundTrip covers building EVPN route types 2, 3 and 5 --
-// the three this package decodes, and the three the corpus has observed from
-// NX-OS.
+// TestAppendEvpnNLRIRoundTrip covers building EVPN route types 1 to 5,
+// the ones this package decodes. The corpus has 2, 3 and 5, from NX-OS.
 //
 // Same round-trip property as the MP_REACH tests: the assertion is that
 // parseEvpnNLRI, which is proven against real n9kv captures, accepts what the
@@ -434,6 +433,19 @@ func FuzzParseEvpnNLRI(f *testing.F) {
 // still parses but means something else.
 func TestAppendEvpnNLRIRoundTrip(t *testing.T) {
 	want := []EvpnRoute{
+		{
+			// Type 1, Ethernet Auto-Discovery.
+			RouteType: 1, RD: "10.255.1.2:1",
+			ESI:         "03aabbccddeeff000001",
+			EthernetTag: 4294967295,
+			Labels:      []uint32{0},
+		},
+		{
+			// Type 4, Ethernet Segment.
+			RouteType: 4, RD: "10.255.1.2:1",
+			ESI:           "03aabbccddeeff000001",
+			OriginatingIP: "2001:db8::2",
+		},
 		{
 			// Type 2, MAC/IP Advertisement, with an IP and two labels --
 			// the shape NX-OS sends for a host on a VXLAN fabric.

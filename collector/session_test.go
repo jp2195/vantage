@@ -857,12 +857,12 @@ func TestSessionEvpnType5ReachesEnvelope(t *testing.T) {
 
 // TestSessionEvpnUndecodedRouteTypeRawReachesEnvelope pins the last field
 // TestSessionEvpnType2ReachesEnvelope and TestSessionEvpnType5ReachesEnvelope
-// don't reach, Raw: a route type not decoded (type 4) must still
+// don't reach, Raw: a route type not decoded (type 6) must still
 // reach the envelope, tagged, with its raw bytes intact. Fixture from
 // bgp/evpn_test.go's TestParseEvpnUntypedCarriedRaw.
 func TestSessionEvpnUndecodedRouteTypeRawReachesEnvelope(t *testing.T) {
 	val := []byte{1, 2, 3, 4, 5, 6, 7, 8}
-	nlri := append([]byte{4, byte(len(val))}, val...) // route type 4: this decoder does not type it
+	nlri := append([]byte{6, byte(len(val))}, val...) // route type 6: this decoder does not type it
 
 	v := []byte{0x00, 0x19, 0x46, 0x04}   // AFI 25, SAFI 70 (EVPN), next-hop-length 4
 	v = append(v, 0x0A, 0x00, 0x00, 0x09) // 10.0.0.9
@@ -884,7 +884,7 @@ func TestSessionEvpnUndecodedRouteTypeRawReachesEnvelope(t *testing.T) {
 		t.Fatalf("evpn_announced = %+v", r.EvpnAnnounced)
 	}
 	got := r.EvpnAnnounced[0]
-	if got.RouteType != 4 || string(got.Raw) != string(val) {
+	if got.RouteType != 6 || string(got.Raw) != string(val) {
 		t.Fatalf("evpn undecoded route = %+v", got)
 	}
 	if !hasFlag(ev.Env, vantagev1.ParseFlag_PARSE_FLAG_NLRI_UNTYPED) {

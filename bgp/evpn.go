@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-// EvpnRoute is one decoded EVPN NLRI (RFC 7432 §7). Route types 2, 3 and 5
+// EvpnRoute is one decoded EVPN NLRI (RFC 7432 §7). Route types 1 to 5
 // populate typed fields; every other type populates Raw with RouteType tagged,
 // so it stays losslessly recoverable by vantage reparse.
 type EvpnRoute struct {
@@ -67,10 +67,14 @@ func parseEvpnNLRI(b []byte, addPath bool) ([]EvpnRoute, bool, error) {
 
 		var err error
 		switch e.RouteType {
+		case 1:
+			err = decodeEvpnType1(&e, val)
 		case 2:
 			err = decodeEvpnType2(&e, val)
 		case 3:
 			err = decodeEvpnType3(&e, val)
+		case 4:
+			err = decodeEvpnType4(&e, val)
 		case 5:
 			err = decodeEvpnType5(&e, val)
 		default:
@@ -83,6 +87,43 @@ func parseEvpnNLRI(b []byte, addPath bool) ([]EvpnRoute, bool, error) {
 		out = append(out, e)
 	}
 	return out, anyUntyped, nil
+}
+
+// decodeEvpnType1 reads an Ethernet Auto-Discovery route (RFC 7432 §7.1):
+// RD(8) ESI(10) EthTag(4) Label(3)
+func decodeEvpnType1(e *EvpnRoute, v []byte) error {
+	if len(v) != 25 {
+		return fmt.Errorf("%w: evpn type 1 declares %d bytes, want 25", ErrNLRIBadLength, len(v))
+	}
+	rd, err := decodeRD(v[0:8])
+	if err != nil {
+		return fmt.Errorf("evpn type 1: %w", err)
+	}
+	e.RD = rd
+	e.ESI = hex.EncodeToString(v[8:18])
+	e.EthernetTag = binary.BigEndian.Uint32(v[18:22])
+	e.Labels = []uint32{rawLabel(v[22:25])}
+	return nil
+}
+
+// decodeEvpnType4 reads an Ethernet Segment route (RFC 7432 §7.4):
+// RD(8) ESI(10) IPLen(1) OrigIP(4 or 16)
+func decodeEvpnType4(e *EvpnRoute, v []byte) error {
+	if len(v) != 23 && len(v) != 35 {
+		return fmt.Errorf("%w: evpn type 4 declares %d bytes, want 23 or 35", ErrNLRIBadLength, len(v))
+	}
+	rd, err := decodeRD(v[0:8])
+	if err != nil {
+		return fmt.Errorf("evpn type 4: %w", err)
+	}
+	e.RD = rd
+	e.ESI = hex.EncodeToString(v[8:18])
+	if want := (len(v) - 19) * 8; int(v[18]) != want {
+		return fmt.Errorf("%w: evpn type 4 ip length %d bits, carries %d", ErrNLRIBadLength, v[18], want)
+	}
+	a, _ := netip.AddrFromSlice(v[19:])
+	e.OriginatingIP = a.String()
+	return nil
 }
 
 // decodeEvpnType2 reads a MAC/IP Advertisement (RFC 7432 §7.2):
@@ -236,8 +277,8 @@ func rawLabel(b []byte) uint32 {
 // (RFC 7432 §7): per entry, an optional 4-byte ADD-PATH Path Identifier, then
 // a 1-byte route type, a 1-byte value length, and the type's own value.
 //
-// Only route types 2, 3 and 5 are emitted -- the three this package decodes
-// and the three observed from real hardware. An unsupported type panics rather
+// Only route types 1 to 5 are emitted, the ones this package decodes. An
+// unsupported type panics rather
 // than emitting bytes the decoder would carry as Raw: a generator whose output
 // silently trips PARSE_FLAG_NLRI_UNTYPED would be manufacturing the exact
 // signal that flag exists to report.
@@ -252,15 +293,25 @@ func AppendEvpnNLRI(dst []byte, rs []EvpnRoute, addPath bool) []byte {
 		}
 		var v []byte
 		switch r.RouteType {
+		case 1:
+			if len(r.Labels) != 1 {
+				panic(fmt.Sprintf("bgp: AppendEvpnNLRI: type 1 needs one label, has %d", len(r.Labels)))
+			}
+			v = append(evpnRDBytes(r.RD), evpnESIBytes(r.ESI)...)
+			v = binary.BigEndian.AppendUint32(v, r.EthernetTag)
+			v = appendRawLabel(v, r.Labels[0])
 		case 2:
 			v = appendEvpnType2(r)
 		case 3:
 			v = appendEvpnType3(r)
+		case 4:
+			v = append(evpnRDBytes(r.RD), evpnESIBytes(r.ESI)...)
+			v = appendOriginatingIP(v, r)
 		case 5:
 			v = appendEvpnType5(r)
 		default:
 			panic(fmt.Sprintf("bgp: AppendEvpnNLRI: route type %d has no encoder; "+
-				"types 2, 3 and 5 are the ones parseEvpnNLRI decodes", r.RouteType))
+				"types 1 to 5 are the ones parseEvpnNLRI decodes", r.RouteType))
 		}
 		if len(v) > 0xFF {
 			panic(fmt.Sprintf("bgp: AppendEvpnNLRI: type %d value is %d bytes, exceeds the 1-byte length field", r.RouteType, len(v)))
@@ -361,9 +412,15 @@ func appendEvpnType2(r EvpnRoute) []byte {
 func appendEvpnType3(r EvpnRoute) []byte {
 	v := evpnRDBytes(r.RD)
 	v = binary.BigEndian.AppendUint32(v, r.EthernetTag)
+	return appendOriginatingIP(v, r)
+}
+
+// appendOriginatingIP writes an originating router's address as types 3 and 4
+// carry it: its length in bits, then its bytes.
+func appendOriginatingIP(v []byte, r EvpnRoute) []byte {
 	ip, err := netip.ParseAddr(r.OriginatingIP)
 	if err != nil {
-		panic(fmt.Sprintf("bgp: AppendEvpnNLRI: type 3 originating ip %q", r.OriginatingIP))
+		panic(fmt.Sprintf("bgp: AppendEvpnNLRI: type %d originating ip %q", r.RouteType, r.OriginatingIP))
 	}
 	if ip.Is4() {
 		a := ip.As4()

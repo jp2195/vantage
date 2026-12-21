@@ -24,7 +24,7 @@ something vantage has. See Ordering below for how each closed.
 | | vantage | OpenBMP |
 |---|---|---|
 | **RFC 8671 adj-RIB-out** | O flag decoded, and the direction is part of *peer identity*: pre/post-policy adj-RIB-in and adj-RIB-out are four subjects, four sequence counters and four `rib` values in ClickHouse | supported, but as a flag on a shared peer |
-| **EVPN** | types 2, 3 and 5 typed, with VNIs verified against real NX-OS | present in source, no VNI/MPLS distinction documented |
+| **EVPN** | types 1 to 5 typed; 2, 3 and 5 (with their VNIs) verified against real NX-OS | present in source, no VNI/MPLS distinction documented |
 | **add-path on the VPN SAFI** | parsed (`VpnPrefix.path_id`) | **explicitly skipped** — `if (not isVPN and add_path_enabled ...)`. A PE running add-path on vpnv4 corrupts every route in the message for OpenBMP |
 | **VPN next-hop validation** | requires the 8-byte RD to be zero, accepts 12/24/48, flags anything else | advances 8 bytes unconditionally, no validation |
 | **Typing** | protobuf throughout; labels as `repeated uint32` | labels accumulated into a `std::string`; label decode via an endian- and compiler-dependent bitfield union |
@@ -104,34 +104,6 @@ sink change. The one coupling there ever was — **the L3VPN dashboards
 needed extended communities decoded first** — is closed: that decoder
 landed (item 2 above), and the sink's own design is written against it.
 Nothing in this list now blocks anything else in it.
-
-## Found while closing the RFC 8671 gap, not yet fixed
-
-**RFC 9069 redefines the same flags byte for Loc-RIB peers.** For peer type 3
-the high bit is not V (peer address is IPv6) but F (the Loc-RIB is filtered),
-and the remaining bits are reserved. `ParsePeerHeader` applies the RFC 7854
-interpretation unconditionally, so a Loc-RIB peer that sets F is read as having
-an IPv6 peer address and its address is parsed from the wrong 16 bytes.
-
-Impact today is small and bounded, but only because the two places where it
-would not have been bounded take an explicit peer-type branch. `PeerToken`
-returns `locrib` for that peer type regardless of address, *and* skips the
-RFC 8671 direction suffix for it; the collector likewise never treats a
-Loc-RIB peer as adj-RIB-out when choosing which direction's negotiated
-capabilities to parse its UPDATEs with. Without those two branches the
-reserved 0x40 and 0x10 bits would be read as RFC 7854's L flag and RFC 8671's
-O flag, and junk left in them would split one Loc-RIB peer across up to four
-subjects, four peer states and four sequence counters. With them, no subject
-or msg-id is affected, and the corpus's Loc-RIB captures (FRR) do not set F.
-
-What is still wrong is on the envelope: `PeerId.ip` — `::` instead of
-`0.0.0.0` — and the `IPv6()` accessor, plus `PeerId.post_policy` and
-`PeerId.adj_rib_out`, which report reserved bits as if they were flags. The
-fix is one peer-type branch in `ParsePeerHeader` (making `IPv6()`,
-`PostPolicy()` and `AdjRIBOut()` peer-type aware at the source, so the two
-branches above become redundant rather than load-bearing) plus a
-`LocRIBFiltered()` accessor, and it wants a fixture from a router that sends
-a filtered Loc-RIB with F set.
 
 See also `references.md` for FRRouting's BMP implementation, a third sender and
 a far cheaper source of fixtures than a hardware lab.
