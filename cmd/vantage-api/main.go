@@ -1,23 +1,23 @@
-// Command vantage-api is the HTTP read API over the ClickHouse archive:
-// fifteen GET paths, thirteen of them answered by way of query/ and the
-// other two -- the contract itself and the auth-mode probe -- answered
-// from the binary without asking the database anything. Of the thirteen,
-// six are answered by exactly one query/ call apiece (routers, peers,
-// history, and the three /v1/rib pages); the rest fan out to two or more
-// query/ calls each, most visibly /v1/routes, which asks after all three
-// route families at once. All fifteen conform to api/openapi.yaml, which
-// this daemon also serves, from the copy compiled into it.
+// Command vantage-api is the HTTP read API over the ClickHouse archive.
+// Every path is a GET, and all but three are answered by way of query/;
+// those three -- the contract itself, the auth-mode probe and the module
+// discovery document -- are answered from the binary without asking the
+// database anything. Some of the rest are one query/ call apiece, such as
+// the three /v1/rib pages; others fan out to two or more, most visibly
+// /v1/routes, which asks after all three route families at once. All of
+// them conform to api/openapi.yaml, which this daemon also serves, from the
+// copy compiled into it.
 //
-// Most of the fifteen are authenticated unless an operator has written
-// otherwise. Two of them are public by design rather than by that
+// Every path is authenticated unless an operator has written otherwise,
+// except two. Those two are public by design rather than by that
 // exception -- /v1/auth/config and /v1/openapi.yaml, neither gated because
 // a caller has to be able to learn how this daemon expects to be
 // authenticated, or read the contract, before it can be expected to hold a
 // credential; api/server.go's routing table marks them so, and
 // api/openapi.yaml gives both an empty security requirement, not this
 // binary. Separately, and unconditionally, auth.mode: none lets an operator
-// open all fifteen paths, the two public ones included -- the section below
-// is what that means and why the exception exists.
+// open every path -- the section below is what that means and why the
+// exception exists.
 //
 // It writes nothing. Not to ClickHouse, not to NATS, not to disk: every
 // statement it issues is a SELECT, and the only state it holds between
@@ -222,7 +222,7 @@ func run(ctx context.Context, cfgPath string, logger *slog.Logger) error {
 	}
 
 	// /readyz reports whether ClickHouse answers: every route but the two
-	// public ones is a query. It is dependency health for monitoring, and
+	// public ones and /v1/module is a query. It is dependency health for monitoring, and
 	// the Helm chart deliberately does not use it for readiness: pulling
 	// the API out of its Service while ClickHouse is down would replace the
 	// API's own error, which says what is wrong, with a connection failure

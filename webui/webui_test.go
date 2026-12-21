@@ -22,7 +22,7 @@ func TestFSAlwaysEmbeds(t *testing.T) {
 // hits. Without this the handler would serve a 404 for "/", which reads as a
 // routing bug rather than "you have not run make ui".
 func TestHandlerReportsUnbuiltUI(t *testing.T) {
-	if indexPresent() {
+	if Present() {
 		t.Skip("dist/index.html is present; this test covers the unbuilt tree")
 	}
 	rec := httptest.NewRecorder()

@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { CollectionChurnData, CollectionChurnErrors, CollectionChurnPeersData, CollectionChurnPeersErrors, CollectionChurnPeersResponses, CollectionChurnPrefixesData, CollectionChurnPrefixesErrors, CollectionChurnPrefixesResponses, CollectionChurnResponses, CollectionDumpsData, CollectionDumpsErrors, CollectionDumpsResponses, CollectionFlagsData, CollectionFlagsErrors, CollectionFlagsResponses, CollectionLocRibData, CollectionLocRibErrors, CollectionLocRibResponses, CollectionSessionsData, CollectionSessionsErrors, CollectionSessionsResponses, FindEvpnRoutesData, FindEvpnRoutesErrors, FindEvpnRoutesResponses, FindLsLinksData, FindLsLinksErrors, FindLsLinksResponses, FindLsNodesData, FindLsNodesErrors, FindLsNodesResponses, FindLsPrefixesData, FindLsPrefixesErrors, FindLsPrefixesResponses, FindPeerEventsData, FindPeerEventsErrors, FindPeerEventsResponses, FindRoutesData, FindRoutesErrors, FindRoutesResponses, FindTopologyData, FindTopologyErrors, FindTopologyResponses, FindUnicastRoutesData, FindUnicastRoutesErrors, FindUnicastRoutesResponses, FindVpnRoutesData, FindVpnRoutesErrors, FindVpnRoutesResponses, GetAuthConfigData, GetAuthConfigResponses, GetOpenApiData, GetOpenApiResponses, ListAsNamesData, ListAsNamesErrors, ListAsNamesResponses, ListCollectorsData, ListCollectorsErrors, ListCollectorsResponses, ListPeersData, ListPeersErrors, ListPeersResponses, ListRoutersData, ListRoutersErrors, ListRoutersResponses, RibEvpnData, RibEvpnErrors, RibEvpnResponses, RibUnicastData, RibUnicastErrors, RibUnicastResponses, RibVpnData, RibVpnErrors, RibVpnResponses, RouteHistoryData, RouteHistoryErrors, RouteHistoryResponses } from './types.gen';
+import type { CollectionChurnData, CollectionChurnErrors, CollectionChurnPeersData, CollectionChurnPeersErrors, CollectionChurnPeersResponses, CollectionChurnPrefixesData, CollectionChurnPrefixesErrors, CollectionChurnPrefixesResponses, CollectionChurnResponses, CollectionDumpsData, CollectionDumpsErrors, CollectionDumpsResponses, CollectionFlagsData, CollectionFlagsErrors, CollectionFlagsResponses, CollectionLocRibData, CollectionLocRibErrors, CollectionLocRibResponses, CollectionSessionsData, CollectionSessionsErrors, CollectionSessionsResponses, FindEvpnRoutesData, FindEvpnRoutesErrors, FindEvpnRoutesResponses, FindLsLinksData, FindLsLinksErrors, FindLsLinksResponses, FindLsNodesData, FindLsNodesErrors, FindLsNodesResponses, FindLsPrefixesData, FindLsPrefixesErrors, FindLsPrefixesResponses, FindPeerEventsData, FindPeerEventsErrors, FindPeerEventsResponses, FindRoutesData, FindRoutesErrors, FindRoutesResponses, FindTopologyData, FindTopologyErrors, FindTopologyResponses, FindUnicastRoutesData, FindUnicastRoutesErrors, FindUnicastRoutesResponses, FindVpnRoutesData, FindVpnRoutesErrors, FindVpnRoutesResponses, GetAuthConfigData, GetAuthConfigResponses, GetModuleData, GetModuleErrors, GetModuleResponses, GetOpenApiData, GetOpenApiResponses, ListAsNamesData, ListAsNamesErrors, ListAsNamesResponses, ListCollectorsData, ListCollectorsErrors, ListCollectorsResponses, ListPeersData, ListPeersErrors, ListPeersResponses, ListRoutersData, ListRoutersErrors, ListRoutersResponses, RibEvpnData, RibEvpnErrors, RibEvpnResponses, RibUnicastData, RibUnicastErrors, RibUnicastResponses, RibVpnData, RibVpnErrors, RibVpnResponses, RouteHistoryData, RouteHistoryErrors, RouteHistoryResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -252,6 +252,20 @@ export const collectionChurnPrefixes = <ThrowOnError extends boolean = false>(op
 export const listAsNames = <ThrowOnError extends boolean = false>(options: Options<ListAsNamesData, ThrowOnError>): RequestResult<ListAsNamesResponses, ListAsNamesErrors, ThrowOnError> => (options.client ?? client).get<ListAsNamesResponses, ListAsNamesErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
     url: '/v1/asnames',
+    ...options
+});
+
+/**
+ * What this module is and where its API and UI are.
+ *
+ * The discovery document another program reads to confirm that this daemon is present before it draws a link to it. A caller compares id with the module it expected, so the document is a bare object rather than the {data, meta} envelope the archive's endpoints share. It is answered from the binary without a query, and so says nothing about whether ClickHouse is up.
+ *
+ * The UI's paths for links from other programs are /routing/as/{asn}, the routes an AS originates, and /routing/prefix/{prefix}, one exact prefix such as 192.0.2.0/24.
+ *
+ */
+export const getModule = <ThrowOnError extends boolean = false>(options?: Options<GetModuleData, ThrowOnError>): RequestResult<GetModuleResponses, GetModuleErrors, ThrowOnError> => (options?.client ?? client).get<GetModuleResponses, GetModuleErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/v1/module',
     ...options
 });
 

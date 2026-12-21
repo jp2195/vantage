@@ -357,6 +357,26 @@ auth:
 allowed_hosts: [vantage.internal.example]   # names only, no port or scheme
 ```
 
+## Links from other programs
+
+Other programs can link into the UI by two paths that stay the same when
+screens change:
+
+| Path | Opens |
+|---|---|
+| `/routing/as/<asn>` | Looking glass, on the routes that AS originates |
+| `/routing/prefix/<prefix>` | Looking glass, on that exact prefix, such as `/routing/prefix/192.0.2.0/24` |
+
+`GET /v1/module` is how such a program confirms this daemon is there before
+it draws a link. It answers with the module id `routing`, the build version,
+and where the API and UI are. [flowsvc](https://github.com/jp2195/flowsvc)
+uses both: list this daemon in flow-api's `linked_modules`, and the ASes and
+prefixes on its screens become links here.
+
+`/v1/module` needs a token like the rest of the API, so give the other
+program a `tokens` entry of its own. With `auth.mode: none` it needs no
+token, but the host name it calls has to be in `allowed_hosts`.
+
 ## Logs, versions and health checks
 
 All three daemons take the same two logging keys, and refuse to start on a
