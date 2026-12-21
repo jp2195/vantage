@@ -35,9 +35,17 @@ type PeerHeader struct {
 	Timestamp     time.Time // zero if the router sent ts=0 (QK_TS_ZERO)
 }
 
-func (p PeerHeader) IPv6() bool          { return p.Flags&flagV != 0 }
-func (p PeerHeader) PostPolicy() bool    { return p.Flags&flagL != 0 }
-func (p PeerHeader) TwoByteASPath() bool { return p.Flags&flagA != 0 }
+func (p PeerHeader) IPv6() bool       { return p.Flags&flagV != 0 }
+func (p PeerHeader) PostPolicy() bool { return p.Flags&flagL != 0 }
+
+// TwoByteASPath reports RFC 7854 4.2's A flag: AS_PATH in this message uses
+// the legacy 2-byte format. It describes the message, not what the peer
+// negotiated: FRR and IOS-XE mirror a 4-byte path, A clear, from a peer that
+// declined 4-byte AS numbers. A Loc-RIB peer has no such flag (RFC 9069 4.2
+// reserves the bit) and always encodes 4 bytes.
+func (p PeerHeader) TwoByteASPath() bool {
+	return p.Type != PeerTypeLocRIB && p.Flags&flagA != 0
+}
 
 // AdjRIBOut reports RFC 8671's O flag: this message describes routes the
 // router *sent* to the peer, not routes it received. Combined with

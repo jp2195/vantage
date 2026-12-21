@@ -49,6 +49,10 @@ const (
 	// NLRI/attribute here decoded successfully; only one of its TLVs did not.
 	// The raw TLV bytes are preserved in unknown_tlvs.
 	ParseFlag_PARSE_FLAG_LS_TLV_UNKNOWN ParseFlag = 10
+	// The UPDATE did not parse with AS_PATH's AS numbers at the width the
+	// per-peer header's A flag states (RFC 7854 4.2), and did at the width the
+	// peer negotiated, which was used instead.
+	ParseFlag_PARSE_FLAG_AS_PATH_WIDTH_FALLBACK ParseFlag = 11
 )
 
 // Enum value maps for ParseFlag.
@@ -65,6 +69,7 @@ var (
 		8:  "PARSE_FLAG_NLRI_UNTYPED",
 		9:  "PARSE_FLAG_LS_NLRI_UNDECODED",
 		10: "PARSE_FLAG_LS_TLV_UNKNOWN",
+		11: "PARSE_FLAG_AS_PATH_WIDTH_FALLBACK",
 	}
 	ParseFlag_value = map[string]int32{
 		"PARSE_FLAG_UNSPECIFIED":            0,
@@ -78,6 +83,7 @@ var (
 		"PARSE_FLAG_NLRI_UNTYPED":           8,
 		"PARSE_FLAG_LS_NLRI_UNDECODED":      9,
 		"PARSE_FLAG_LS_TLV_UNKNOWN":         10,
+		"PARSE_FLAG_AS_PATH_WIDTH_FALLBACK": 11,
 	}
 )
 
@@ -2853,7 +2859,7 @@ const file_vantage_v1_vantage_proto_rawDesc = "" +
 	"\x05stats\x18\r \x01(\v2\x16.vantage.v1.StatsEventH\x00R\x05stats\x12(\n" +
 	"\x03raw\x18\x0e \x01(\v2\x14.vantage.v1.RawEventH\x00R\x03raw\x12/\n" +
 	"\x04beat\x18\x0f \x01(\v2\x19.vantage.v1.CollectorBeatH\x00R\x04beatB\t\n" +
-	"\apayload*\xf5\x02\n" +
+	"\apayload*\x9c\x03\n" +
 	"\tParseFlag\x12\x1a\n" +
 	"\x16PARSE_FLAG_UNSPECIFIED\x10\x00\x12$\n" +
 	" PARSE_FLAG_TS_COLLECTOR_FALLBACK\x10\x01\x12 \n" +
@@ -2866,7 +2872,8 @@ const file_vantage_v1_vantage_proto_rawDesc = "" +
 	"\x17PARSE_FLAG_NLRI_UNTYPED\x10\b\x12 \n" +
 	"\x1cPARSE_FLAG_LS_NLRI_UNDECODED\x10\t\x12\x1d\n" +
 	"\x19PARSE_FLAG_LS_TLV_UNKNOWN\x10\n" +
-	"*^\n" +
+	"\x12%\n" +
+	"!PARSE_FLAG_AS_PATH_WIDTH_FALLBACK\x10\v*^\n" +
 	"\bPeerType\x12\x14\n" +
 	"\x10PEER_TYPE_GLOBAL\x10\x00\x12\x10\n" +
 	"\fPEER_TYPE_RD\x10\x01\x12\x13\n" +
