@@ -872,6 +872,36 @@ export type LsPrefix = LsCommon & {
     ospf_route_type: number;
 };
 
+export type Module = {
+    /**
+     * The module's stable identifier.
+     */
+    id: 'routing';
+    /**
+     * A display name.
+     */
+    title: string;
+    /**
+     * The daemon's build version, or "dev" for a build given none.
+     */
+    version: string;
+    /**
+     * The prefix of this module's API paths, relative to the origin serving it.
+     *
+     */
+    api_base: '/v1';
+    /**
+     * Where this module's UI starts, relative to the same origin. Null when this build has no UI compiled in.
+     *
+     */
+    ui_entry: string | null;
+    /**
+     * Optional features this deployment offers. An empty array means none, not unknown.
+     *
+     */
+    capabilities: Array<string>;
+};
+
 export type AsName = {
     /**
      * One AS number this request named. Present exactly once per distinct value in asn=, regardless of what this dataset knows about it.
@@ -2506,6 +2536,32 @@ export type ListAsNamesResponses = {
 };
 
 export type ListAsNamesResponse = ListAsNamesResponses[keyof ListAsNamesResponses];
+
+export type GetModuleData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/module';
+};
+
+export type GetModuleErrors = {
+    /**
+     * The request did not present exactly one usable bearer token. That covers a missing Authorization header, an unrecognized token, a scheme other than Bearer -- and also a request carrying MORE than one Authorization header, which is refused rather than resolved: Go's Header.Get returns the first value while a fronting proxy may forward and read the last, so accepting either would let the daemon and the proxy disagree about who called. The response body never echoes what was presented.
+     *
+     */
+    401: ErrorResponse;
+};
+
+export type GetModuleError = GetModuleErrors[keyof GetModuleErrors];
+
+export type GetModuleResponses = {
+    /**
+     * The discovery document.
+     */
+    200: Module;
+};
+
+export type GetModuleResponse = GetModuleResponses[keyof GetModuleResponses];
 
 export type GetAuthConfigData = {
     body?: never;

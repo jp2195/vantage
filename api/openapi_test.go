@@ -744,11 +744,14 @@ func TestResponsesValidateAgainstTheContract(t *testing.T) {
 		{schemaSource{component: "Meta"}, "sparse", Meta{}},
 		{schemaSource{component: "ErrorResponse"}, "populated", ErrorResponse{Error: ErrorBody{
 			Code: ErrInvalidParam, Message: "prefix and covers are mutually exclusive"}}},
-		// /v1/auth/config is the one JSON path that is not the {data, meta}
-		// envelope every other path shares -- it predates having a token to
-		// authenticate with, so it has nothing to page -- and is excluded
-		// from the envelope loop below for exactly that reason. Each mode
-		// the enum permits gets its own golden here instead.
+		{schemaSource{component: "Module"}, "with a UI", newWireModule("v1.2.3", true)},
+		{schemaSource{component: "Module"}, "without a UI", newWireModule("dev", false)},
+		// /v1/auth/config and /v1/module are the two JSON paths that are not
+		// the {data, meta} envelope every other path shares. Neither answers
+		// from the archive, so neither has rows to page or warnings to give,
+		// and both are excluded from the envelope loop below for exactly that
+		// reason. Module is covered as a component directly above; each mode
+		// the auth config's enum permits gets its own golden here.
 		{schemaSource{responseOf: "/v1/auth/config"}, "token", struct {
 			Mode string `json:"mode"`
 		}{Mode: string(AuthModeToken)}},
@@ -767,8 +770,8 @@ func TestResponsesValidateAgainstTheContract(t *testing.T) {
 		if jsonResponseSchema(doc, path) == nil {
 			continue // /v1/openapi.yaml: application/yaml, no envelope.
 		}
-		if path == "/v1/auth/config" {
-			continue // {mode}, not an envelope; covered directly above.
+		if path == "/v1/auth/config" || path == "/v1/module" {
+			continue // Not envelopes; covered directly above.
 		}
 		g, ok := goldens[path]
 		if !ok {
@@ -1549,6 +1552,11 @@ func TestContractEnumsDoNotQuietlyWiden(t *testing.T) {
 		// not accept, or vice versa.
 		"GET /v1/auth/config 200 application/json.mode": sorted(
 			string(AuthModeToken), string(AuthModeOIDC), string(AuthModeNone)),
+		// Written out rather than taken from ModuleID and apiBase: other
+		// modules hold these strings, so renaming either constant has to
+		// fail here instead of moving the contract with it.
+		"Module.id.const":       sorted("routing"),
+		"Module.api_base.const": sorted("/v1"),
 	}
 
 	found, _ := collectEnums(t, doc)

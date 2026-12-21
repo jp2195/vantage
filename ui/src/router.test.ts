@@ -86,3 +86,26 @@ describe('the shell around a route', () => {
     expect(w.find('nav[aria-label="Breadcrumb"]').exists()).toBe(false)
   })
 })
+
+// The paths other programs link to. Nothing in this app points at them, so
+// a rename here would break only links drawn elsewhere, and only this test
+// would say so.
+describe('links from other modules', () => {
+  it('opens an AS as a Looking glass origin search', async () => {
+    await router.push('/routing/as/64496')
+    expect(router.currentRoute.value.name).toBe('looking-glass')
+    expect(router.currentRoute.value.query).toEqual({ mode: 'asn', q: '64496' })
+  })
+
+  // The slash before the length is a path separator to the router, so a
+  // plain :prefix segment would match no route and draw a blank screen.
+  it.each([
+    ['/routing/prefix/192.0.2.0/24', '192.0.2.0/24'],
+    ['/routing/prefix/192.0.2.0%2F24', '192.0.2.0/24'],
+    ['/routing/prefix/2001:db8::/32', '2001:db8::/32'],
+  ])('opens %s as an exact prefix search', async (link, prefix) => {
+    await router.push(link)
+    expect(router.currentRoute.value.name).toBe('looking-glass')
+    expect(router.currentRoute.value.query).toEqual({ mode: 'prefix', q: prefix })
+  })
+})

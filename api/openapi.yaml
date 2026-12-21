@@ -1381,6 +1381,31 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
 
+  /v1/module:
+    get:
+      tags: [meta]
+      operationId: getModule
+      summary: What this module is and where its API and UI are.
+      description: >
+        The discovery document another program reads to confirm that this
+        daemon is present before it draws a link to it. A caller compares
+        id with the module it expected, so the document is a bare object
+        rather than the {data, meta} envelope the archive's endpoints share.
+        It is answered from the binary without a query, and so says nothing
+        about whether ClickHouse is up.
+
+
+        The UI's paths for links from other programs are
+        /routing/as/{asn}, the routes an AS originates, and
+        /routing/prefix/{prefix}, one exact prefix such as 192.0.2.0/24.
+      responses:
+        "200":
+          description: The discovery document.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Module" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
   /v1/auth/config:
     get:
       tags: [meta]
@@ -3067,6 +3092,38 @@ components:
                 prefix_sid_flags before prefix_sid.
             prefix_metric:    { type: integer, format: int64 }
             ospf_route_type:  { type: integer, minimum: 0, maximum: 255 }
+
+    Module:
+      type: object
+      required: [id, title, version, api_base, ui_entry, capabilities]
+      properties:
+        id:
+          type: string
+          const: routing
+          description: The module's stable identifier.
+        title:
+          type: string
+          description: A display name.
+        version:
+          type: string
+          description: The daemon's build version, or "dev" for a build given none.
+        api_base:
+          type: string
+          const: /v1
+          description: >
+            The prefix of this module's API paths, relative to the origin
+            serving it.
+        ui_entry:
+          type: [string, "null"]
+          description: >
+            Where this module's UI starts, relative to the same origin. Null
+            when this build has no UI compiled in.
+        capabilities:
+          type: array
+          items: { type: string }
+          description: >
+            Optional features this deployment offers. An empty array means
+            none, not unknown.
 
     ASName:
       type: object

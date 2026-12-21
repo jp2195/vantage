@@ -135,6 +135,7 @@ func (s *Server) routes() []route {
 		{pattern: "GET /v1/collection/churn/peers", handler: s.handleCollectionChurnPeers},
 		{pattern: "GET /v1/collection/churn/prefixes", handler: s.handleCollectionChurnPrefixes},
 		{pattern: "GET /v1/asnames", handler: s.handleASNames},
+		{pattern: "GET /v1/module", handler: s.handleModule},
 		{pattern: "GET /v1/auth/config", public: true, handler: s.handleAuthConfig},
 		{pattern: "GET /v1/openapi.yaml", public: true, handler: s.serveOpenAPI},
 	}

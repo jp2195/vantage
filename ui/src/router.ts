@@ -18,6 +18,9 @@ declare module 'vue-router' {
 
 const param = (v: string | string[]) => (Array.isArray(v) ? v[0] : v)
 
+/** A Looking glass search, as its URL carries one. */
+const lookingGlass = (mode: string, q: string) => ({ path: '/looking-glass', query: { mode, q } })
+
 const routes: RouteRecordRaw[] = [
   // AppShell has no nav entry for "/" itself, so a bare visit lands
   // somewhere the nav actually highlights rather than a blank main. Monitor,
@@ -65,6 +68,15 @@ const routes: RouteRecordRaw[] = [
     path: '/session-history',
     name: 'session-history',
     component: () => import('@/views/SessionHistoryView.vue'),
+  },
+  // The paths other programs link to, documented under GET /v1/module. They
+  // name a thing rather than a screen, so which screen answers can change
+  // without breaking a link drawn elsewhere. The prefix takes the rest of
+  // the path because it has a slash of its own.
+  { path: '/routing/as/:asn', redirect: (to) => lookingGlass('asn', param(to.params.asn)) },
+  {
+    path: '/routing/prefix/:prefix(.+)',
+    redirect: (to) => lookingGlass('prefix', param(to.params.prefix)),
   },
   { path: '/monitor', name: 'monitor', component: () => import('@/views/MonitorView.vue') },
   {

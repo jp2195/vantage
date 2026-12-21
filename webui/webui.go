@@ -36,7 +36,8 @@ func mustSub() fs.FS {
 	return sub
 }
 
-func indexPresent() bool {
+// Present reports whether this binary was built with the UI.
+func Present() bool {
 	_, err := fs.Stat(FS, "index.html")
 	return err == nil
 }
@@ -58,7 +59,7 @@ const assetPrefix = "/assets/"
 func Handler() http.Handler {
 	files := http.FileServer(http.FS(FS))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !indexPresent() {
+		if !Present() {
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 			w.WriteHeader(http.StatusServiceUnavailable)
 			_, _ = w.Write([]byte("vantage: the web UI is not built into this binary.\nRun `make ui` and rebuild, or use the API at /v1/.\n"))
