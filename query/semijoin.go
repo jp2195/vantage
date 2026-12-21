@@ -90,7 +90,7 @@ type semiJoinKey []string
 // unicastRoutesKey is routesSQL's GROUP BY, column for column.
 // TestSemiJoinKeysMatchTheirStatements holds them together.
 var unicastRoutesKey = semiJoinKey{
-	"r.collector_id", "r.router_ip", "r.peer_ip", "r.rib", "r.family",
+	"r.collector_id", "r.router_ip", "r.peer_ip", "r.rib", "r.peer_rd", "r.family",
 	"r.prefix", "r.path_id",
 }
 
@@ -174,6 +174,8 @@ INNER JOIN peer_up
     ON r.collector_id = peer_up.collector_id
    AND r.router_ip    = peer_up.router_ip
    AND r.peer_ip      = peer_up.peer_ip
+   AND r.peer_rd      = peer_up.peer_rd
+   AND r.peer_session = peer_up.peer_session
    AND cur.sid        = peer_up.sid
 WHERE `+servedGate+`%[6]s%[7]s
 GROUP BY %[2]s

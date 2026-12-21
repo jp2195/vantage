@@ -20,8 +20,10 @@ func lsRibColumn(alias string) ribKeyCol {
 // five of GROUP BY's own remaining identity columns, up to a hash collision.
 var lsNodesKey = []ribKeyCol{
 	lsRibColumn("n"),
+	{col: "n.peer_rd", want: reflect.TypeFor[string]()},
 	{col: "n.router_id", want: reflect.TypeFor[string]()},
 	{col: "n.node_key", want: reflect.TypeFor[uint64]()},
+	{col: "n.nlri_hash", want: reflect.TypeFor[uint64]()},
 }
 
 // lsNodesPageOrder is lsNodesOrder's counterpart for a paginated walk: ORDER
@@ -67,8 +69,10 @@ var lsNodesPageOrder = keyOrder(lsNodesKey)
 // comment for a fixture built to exercise exactly that.
 var lsPrefixesKey = []ribKeyCol{
 	lsRibColumn("p"),
+	{col: "p.peer_rd", want: reflect.TypeFor[string]()},
 	{col: lsPrefixCIDR, want: reflect.TypeFor[string]()},
 	{col: "p.node_key", want: reflect.TypeFor[uint64]()},
+	{col: "p.nlri_hash", want: reflect.TypeFor[uint64]()},
 }
 
 // lsPrefixesPageOrder is lsPrefixesOrder's counterpart for a paginated walk,
@@ -127,6 +131,7 @@ var lsPrefixesPageOrder = keyOrder(lsPrefixesKey)
 // lsLinksSQL's own SELECT and GROUP BY do.
 var lsLinksKey = []ribKeyCol{
 	lsRibColumn("l"),
+	{col: "l.peer_rd", want: reflect.TypeFor[string]()},
 	{col: "l.local_router_id", want: reflect.TypeFor[string]()},
 	{col: "l.local_node_key", want: reflect.TypeFor[uint64]()},
 	{col: "l.remote_node_key", want: reflect.TypeFor[uint64]()},
@@ -134,6 +139,7 @@ var lsLinksKey = []ribKeyCol{
 	{col: "l.link_remote_id", want: reflect.TypeFor[uint32]()},
 	{col: "l.local_ifaddr", want: reflect.TypeFor[string]()},
 	{col: "l.remote_ifaddr", want: reflect.TypeFor[string]()},
+	{col: "l.nlri_hash", want: reflect.TypeFor[uint64]()},
 }
 
 // lsLinksPageOrder is lsLinksOrder's counterpart for a paginated walk,

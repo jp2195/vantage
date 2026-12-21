@@ -635,7 +635,7 @@ describe('useEvents', () => {
     const walk = useEvents(scope, since)
     await walk.reload()
     expect(findPeerEventsMock).toHaveBeenCalledWith({
-      query: { router: 'r', peer: 'p', since: '2160h', cursor: undefined, limit: 500 },
+      query: { router: 'r', peer: 'p', peer_rd: '0:0', since: '2160h', cursor: undefined, limit: 500 },
     })
 
     // Read per request, not captured once: the screen changes this ref and
@@ -645,7 +645,7 @@ describe('useEvents', () => {
     since.value = '1h'
     await walk.reload()
     expect(findPeerEventsMock).toHaveBeenLastCalledWith({
-      query: { router: 'r', peer: 'p', since: '1h', cursor: undefined, limit: 500 },
+      query: { router: 'r', peer: 'p', peer_rd: '0:0', since: '1h', cursor: undefined, limit: 500 },
     })
   })
 
@@ -903,7 +903,7 @@ describe('useTopology', () => {
     const query = inColadaApp(() => useTopology(scope))
     await flushPromises()
     expect(findTopologyMock).toHaveBeenCalledWith({
-      query: { router: '172.22.0.7', peer: '172.31.0.90' },
+      query: { router: '172.22.0.7', peer: '172.31.0.90', peer_rd: '0:0' },
     })
     expect(query.data.value?.data.unicast.edges).toHaveLength(topology.data.unicast.edges.length)
     expect(query.data.value?.data.vpn).toEqual({ nodes: [], edges: [] })

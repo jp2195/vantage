@@ -11,6 +11,7 @@
 package collector
 
 import (
+	"cmp"
 	"fmt"
 	"net/netip"
 	"slices"
@@ -69,6 +70,10 @@ type peerState struct {
 	up        bool
 	capsKnown bool
 	seq       uint64
+	// session is the BGP session this view last spoke for; see bgpSession.
+	session uint32
+	// ports is the local and remote port of the view's last Peer Up.
+	ports [2]uint32
 
 	// hdr is the peer header from this view's Peer-Up, kept for one reason:
 	// Close has to name the peer in an envelope built from no wire message
@@ -137,6 +142,7 @@ type Session struct {
 	quirks       *quirk.Set
 	peers        map[string]*peerState    // key: subjects.PeerToken(ph)
 	opens        map[string]*openExchange // key: subjects.PeerBaseToken(ph)
+	bgpSessions  map[string]uint32        // key: subjects.PeerBaseToken(ph); see bgpSession
 	rawSeq       uint64                   // router-scoped pseudo-peer counter (raw events)
 	maxPeers     int                      // cap on len(peers); see maxPeersPerSession
 }
@@ -183,11 +189,13 @@ func NewSession(routerIP netip.Addr, collectorID string, sessionID uint64,
 		// The identity applies from the first message, not from the
 		// Initiation: a router that never sends one (or sends it late) is
 		// still the device the operator says it is.
-		profile:  quirk.Profile{}.WithIdentity(ov.Vendor, ov.OS),
-		quirks:   quirk.Resolve(quirk.Profile{}.WithIdentity(ov.Vendor, ov.OS), ov.Force, ov.Disable),
-		peers:    map[string]*peerState{},
-		opens:    map[string]*openExchange{},
-		maxPeers: maxPeersPerSession,
+		profile: quirk.Profile{}.WithIdentity(ov.Vendor, ov.OS),
+		quirks:  quirk.Resolve(quirk.Profile{}.WithIdentity(ov.Vendor, ov.OS), ov.Force, ov.Disable),
+		peers:   map[string]*peerState{},
+		opens:   map[string]*openExchange{},
+
+		bgpSessions: map[string]uint32{},
+		maxPeers:    maxPeersPerSession,
 	}
 }
 
@@ -323,6 +331,33 @@ func (s *Session) peerState(tok string) (*peerState, error) {
 	return ps, nil
 }
 
+// bgpSession returns the number of the BGP session a message from ph's view is
+// about, and notes that the view has spoken for it.
+//
+// BMP sends no withdrawals when a peer goes down, so whoever keeps the routes
+// has to know which of them came before. The number says so: it is stamped on
+// every event and goes up when the peer goes down. It belongs to the peer
+// rather than to one RIB view because a router need not send a Peer Up for
+// every view it mirrors (FRR sends none for adj-RIB-in post-policy).
+func (s *Session) bgpSession(ph bmp.PeerHeader, ps *peerState) uint32 {
+	base := subjects.PeerBaseToken(ph)
+	if s.bgpSessions[base] == 0 {
+		s.bgpSessions[base] = 1
+	}
+	ps.session = s.bgpSessions[base]
+	return ps.session
+}
+
+// endBGPSession starts a new number for ph's peer, unless another view of it
+// already has: a router that sends a Peer Down for each view is reporting one
+// session's end several times.
+func (s *Session) endBGPSession(ph bmp.PeerHeader, ps *peerState) {
+	base := subjects.PeerBaseToken(ph)
+	if ps.session == 0 || ps.session == s.bgpSessions[base] {
+		s.bgpSessions[base] = max(s.bgpSessions[base], 1) + 1
+	}
+}
+
 func (s *Session) handlePeerUp(m bmp.Msg) []Event {
 	ph, rest, err := bmp.ParsePeerHeader(m.Payload)
 	if err != nil {
@@ -372,10 +407,19 @@ func (s *Session) handlePeerUp(m bmp.Msg) []Event {
 			pe.Caps = capsProto(ps.caps)
 		}
 	}
+	// A Peer Up for a view that is already up is a new session if its ports
+	// are new. With the same ports it is the router repeating itself, and the
+	// routes it sent still stand.
+	ports := [2]uint32{localPort, remotePort}
+	if ps.up && ps.ports != ports {
+		s.endBGPSession(ph, ps)
+	}
+	ps.ports = ports
 	ps.up = true
 	ps.hdr = ph
 	ps.seq++
 	env := s.envelope(&ph, ps.seq, nil)
+	env.PeerSession = s.bgpSession(ph, ps)
 	env.Payload = &vantagev1.Envelope_PeerEvent{PeerEvent: pe}
 	return []Event{{Subject: subjects.Peer(s.routerToken, tok), MsgID: s.msgID(tok, ps.seq), Env: env}}
 }
@@ -463,7 +507,11 @@ func (s *Session) handlePeerDown(m bmp.Msg) []Event {
 		pe.DownData = append([]byte{}, rest[1:]...)
 	}
 	env := s.envelope(&ph, ps.seq, nil)
+	// The session this view last spoke for, which another view's Peer Down may
+	// have ended already.
+	env.PeerSession = cmp.Or(ps.session, s.bgpSessions[subjects.PeerBaseToken(ph)], 1)
 	env.Payload = &vantagev1.Envelope_PeerEvent{PeerEvent: pe}
+	s.endBGPSession(ph, ps)
 	ev := Event{Subject: subjects.Peer(s.routerToken, tok), MsgID: s.msgID(tok, ps.seq), Env: env}
 
 	// Negotiated capabilities and "do we have a Peer-Up on record" both
@@ -548,6 +596,7 @@ func (s *Session) Close() []Event {
 		// flag set the Parse anomalies dashboard counts per router.
 		env := s.envelope(nil, ps.seq, nil)
 		env.Peer = peerID(&ps.hdr)
+		env.PeerSession = s.bgpSession(ps.hdr, ps)
 		env.Payload = &vantagev1.Envelope_PeerEvent{
 			PeerEvent: &vantagev1.PeerEvent{Kind: vantagev1.PeerEvent_KIND_VIEW_LOST},
 		}
@@ -716,6 +765,7 @@ func (s *Session) updateEvent(ph bmp.PeerHeader, tok string, ps *peerState, u *b
 	}
 	ps.seq++
 	env := s.envelope(&ph, ps.seq, slices.Concat(extra, u.Flags))
+	env.PeerSession = s.bgpSession(ph, ps)
 	fam := &vantagev1.Family{Afi: uint32(u.Family.AFI), Safi: uint32(u.Family.SAFI)}
 
 	if subjects.IsLS(u.Family) {
@@ -797,6 +847,7 @@ func (s *Session) handleStats(m bmp.Msg) []Event {
 	}
 	ps.seq++
 	env := s.envelope(&ph, ps.seq, nil)
+	env.PeerSession = s.bgpSession(ph, ps)
 	env.Payload = &vantagev1.Envelope_Stats{Stats: st}
 	return []Event{{Subject: subjects.Stats(s.routerToken, tok), MsgID: s.msgID(tok, ps.seq), Env: env}}
 }
@@ -994,21 +1045,13 @@ func lsLinkMessage(l bgp.LsLinkNLRI, attrs *bgp.LsAttrs) *vantagev1.LsLink {
 		Local: lsDescriptor(l.Local), Remote: lsDescriptor(l.Remote),
 	}
 	// TLV 258 (Link Local/Remote Identifiers) arrives in either of two
-	// containers -- see bgp.LsLinkNLRI.HasLinkID and bgp.LsAttrs.HasLinkID
-	// for which router was observed putting it where. The NLRI-side value
-	// wins when both are present: there is no known case of a router
-	// sending both, but the Link NLRI's own descriptor is the more
-	// authoritative of the two containers if it ever happened, and the
-	// attribute-side value is XRd 26.1.1's only source today. Both
-	// link_local_id and link_remote_id feed ls_links' ORDER BY identity
-	// tail, so leaving both at 0 (the previous behavior whenever only the
-	// attribute-side carried them) silently collapsed two parallel
-	// adjacencies between one router pair onto one sort tuple.
-	switch {
-	case l.HasLinkID:
-		pl.LinkLocalId, pl.LinkRemoteId = l.LinkLocalID, l.LinkRemoteID
-	case attrs != nil && attrs.HasLinkID:
-		pl.LinkLocalId, pl.LinkRemoteId = attrs.LinkLocalID, attrs.LinkRemoteID
+	// containers: the NLRI's own descriptor, where RFC 9552 5.2.2 puts it, or
+	// the BGP-LS Attribute, where XRd 26.1.1 does. Only the first identifies
+	// the link. A withdrawal carries no attribute, so a link keyed on the
+	// second could never be withdrawn.
+	pl.LinkLocalId, pl.LinkRemoteId = l.LinkLocalID, l.LinkRemoteID
+	if attrs != nil {
+		pl.AttrLinkLocalId, pl.AttrLinkRemoteId = attrs.LinkLocalID, attrs.LinkRemoteID
 	}
 	pl.LocalIfaddr, pl.RemoteIfaddr = l.LocalIfAddr.AsSlice(), l.RemoteIfAddr.AsSlice()
 	if attrs != nil {

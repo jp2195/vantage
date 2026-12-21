@@ -1107,9 +1107,9 @@ func TestLinkStateOrderingsAreTotal(t *testing.T) {
 		// the whole point.
 		key int
 	}{
-		{"lsNodes", lsNodesSQL, lsNodesOrder, 11},
-		{"lsPrefixes", lsPrefixesSQL, lsPrefixesOrder, 13},
-		{"lsLinks", lsLinksSQL, lsLinksOrder, 20},
+		{"lsNodes", lsNodesSQL, lsNodesOrder, 13},
+		{"lsPrefixes", lsPrefixesSQL, lsPrefixesOrder, 15},
+		{"lsLinks", lsLinksSQL, lsLinksOrder, 22},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			// The GROUP BY runs to the statement's havingClause verb, which

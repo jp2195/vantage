@@ -188,7 +188,7 @@ import (
 const routesSQL = "WITH " + peerStateCTE + peerUpCTE + eorCTE + `
 SELECT
     argMax(r.router_sysname, (r.seq, r.stream_seq)) AS sysname,
-    r.router_ip, r.peer_ip, r.collector_id, r.rib, r.family, r.prefix, r.path_id,
+    r.router_ip, r.peer_ip, r.peer_rd, r.collector_id, r.rib, r.family, r.prefix, r.path_id,
     argMax(r.next_hop,    (r.seq, r.stream_seq))    AS live_next_hop,
     argMax(r.as_path,     (r.seq, r.stream_seq))    AS live_as_path,
     argMax(tuple(r.med),        (r.seq, r.stream_seq)).1 AS live_med,
@@ -208,22 +208,27 @@ INNER JOIN peer_up
     ON r.collector_id = peer_up.collector_id
    AND r.router_ip    = peer_up.router_ip
    AND r.peer_ip      = peer_up.peer_ip
+   AND r.peer_rd      = peer_up.peer_rd
+   AND r.peer_session = peer_up.peer_session
    AND cur.sid        = peer_up.sid
 LEFT JOIN peer_state
     ON r.collector_id = peer_state.collector_id
    AND r.router_ip    = peer_state.router_ip
    AND r.peer_ip      = peer_state.peer_ip
+   AND r.peer_rd      = peer_state.peer_rd
    AND r.rib          = peer_state.rib
    AND cur.sid        = peer_state.sid
 LEFT JOIN eor
     ON eor.collector_id = r.collector_id
    AND eor.router_ip    = r.router_ip
    AND eor.peer_ip      = r.peer_ip
+   AND eor.peer_rd      = r.peer_rd
+   AND eor.peer_session = r.peer_session
    AND eor.rib          = r.rib
    AND eor.session_id   = cur.sid
    AND eor.fam          = r.family
 WHERE ` + servedGate + `%[2]s
-GROUP BY r.collector_id, r.router_ip, r.peer_ip, r.rib, r.family, r.prefix, r.path_id
+GROUP BY r.collector_id, r.router_ip, r.peer_ip, r.rib, r.peer_rd, r.family, r.prefix, r.path_id
 HAVING live_is_withdraw = 0%[3]s`
 
 // routesOrder is the ordering Routes reports its answer in, appended to
@@ -234,7 +239,7 @@ HAVING live_is_withdraw = 0%[3]s`
 // by router -- while the walk's is its correctness condition (see ribOrder).
 // Merging them would be wrong for one of the two.
 const routesOrder = `
-ORDER BY sysname, r.peer_ip, r.path_id, r.collector_id`
+ORDER BY sysname, r.peer_ip, r.peer_rd, r.path_id, r.collector_id`
 
 // originASN returns the last AS in path, or 0 when there is none.
 // as_path[-1] in SQL would also return 0 for an empty array --
@@ -440,7 +445,7 @@ func scanRoutes(rows driver.Rows) ([]Route, error) {
 		// live_is_withdraw = 0.
 		var liveIsWithdraw uint8
 		if err := rows.Scan(
-			&r.RouterSysName, &r.RouterIP, &r.PeerIP, &r.Collector,
+			&r.RouterSysName, &r.RouterIP, &r.PeerIP, &r.PeerRD, &r.Collector,
 			&r.RIB, &r.Family, &r.Prefix, &r.PathID,
 			&nextHop, &r.ASPath, &r.MED, &r.LocalPref, &communities, &r.LargeCommunities,
 			&r.ExtCommunities, &r.RouteTargets,

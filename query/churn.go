@@ -63,6 +63,8 @@ type ChurnFilter struct {
 	// what makes this answer a peer's own chart rather than its router's.
 	Router netip.Addr
 	Peer   netip.Addr
+	// PeerRD narrows Peer to one routing instance; see RIBScope.PeerRD.
+	PeerRD string
 }
 
 // ChurnPeerActivity is one peer's bar: the changes it archived in one bucket.
@@ -73,8 +75,11 @@ type ChurnFilter struct {
 type ChurnPeerActivity struct {
 	RouterIP netip.Addr
 	PeerIP   netip.Addr
-	Bucket   time.Time
-	Changes  uint64
+	// PeerRD is the routing instance the peer is in, as the route
+	// distinguisher BMP names it by, or "" for the global one.
+	PeerRD  string
+	Bucket  time.Time
+	Changes uint64
 }
 
 // ChurnBucket is one bar: how many archived rows landed in this bucket, split
@@ -250,6 +255,7 @@ func (q *Q) ChurnBuckets(ctx context.Context, f ChurnFilter) ([]ChurnBucket, err
 	var w filters
 	w.eqAddr("router_ip", f.Router)
 	w.eqAddr("peer_ip", f.Peer)
+	w.eqPeerRD("peer_rd", f.PeerRD)
 	w.since("ts_collector", f.Since)
 	w.before("ts_collector", f.Until)
 	w.eqNonEmpty("collector_id", f.Collector)
@@ -298,7 +304,10 @@ type PeerChurn struct {
 	RouterIP      netip.Addr
 	RouterSysname string
 	PeerIP        netip.Addr
-	PeerASN       uint32
+	// PeerRD is the routing instance the peer is in, as the route
+	// distinguisher BMP names it by, or "" for the global one.
+	PeerRD  string
+	PeerASN uint32
 
 	Readvertise uint64
 	Withdraw    uint64
@@ -394,6 +403,7 @@ SELECT
     router_ip,
     argMax(sysname, (total, collector_id))      AS sysname,
     peer_ip,
+    peer_rd,
     argMax(asn, (total, collector_id))          AS asn,
     argMax(readvertise, (total, collector_id))  AS readvertise,
     argMax(withdraw, (total, collector_id))     AS withdraw,
@@ -403,6 +413,7 @@ FROM (
         router_ip,
         collector_id,
         peer_ip,
+        peer_rd,
         argMax(router_sysname, (seq, stream_seq))              AS sysname,
         argMax(peer_asn, (seq, stream_seq))                    AS asn,
         countIf(NOT is_session_dump AND is_withdraw = 0)       AS readvertise,
@@ -416,10 +427,10 @@ FROM (
         UNION ALL
 %[3]s
     )
-    GROUP BY router_ip, peer_ip, collector_id
+    GROUP BY router_ip, peer_ip, peer_rd, collector_id
 )
-GROUP BY router_ip, peer_ip
-ORDER BY readvertise + withdraw DESC, dump DESC, peer_ip`
+GROUP BY router_ip, peer_ip, peer_rd
+ORDER BY readvertise + withdraw DESC, dump DESC, peer_ip, peer_rd`
 
 // ChurnPeerActivity is one peer's changes over time: the same classification
 // churnByPeerSQL sums, kept bucketed instead.
@@ -443,16 +454,17 @@ ORDER BY readvertise + withdraw DESC, dump DESC, peer_ip`
 // being transmitted, and transmitting it would make the row count a function
 // of the window rather than of the data.
 const churnPeerActivitySQL = `
-SELECT router_ip, peer_ip, bucket, changes
+SELECT router_ip, peer_ip, peer_rd, bucket, changes
 FROM (
-    SELECT *, max((window_total, collector_id)) OVER (PARTITION BY router_ip, peer_ip) AS best
+    SELECT *, max((window_total, collector_id)) OVER (PARTITION BY router_ip, peer_ip, peer_rd) AS best
     FROM (
-        SELECT *, sum(total) OVER (PARTITION BY router_ip, peer_ip, collector_id) AS window_total
+        SELECT *, sum(total) OVER (PARTITION BY router_ip, peer_ip, peer_rd, collector_id) AS window_total
         FROM (
             SELECT
                 toStartOfInterval(ts_collector, INTERVAL %[4]d SECOND) AS bucket,
                 router_ip,
                 peer_ip,
+                peer_rd,
                 collector_id,
                 countIf(NOT is_session_dump AND is_withdraw = 0)
                     + countIf(is_withdraw = 1)                         AS changes,
@@ -464,12 +476,12 @@ FROM (
                 UNION ALL
 %[3]s
             )
-            GROUP BY bucket, router_ip, peer_ip, collector_id
+            GROUP BY bucket, router_ip, peer_ip, peer_rd, collector_id
         )
     )
 )
 WHERE (window_total, collector_id) = best AND changes > 0
-ORDER BY router_ip, peer_ip, bucket`
+ORDER BY router_ip, peer_ip, peer_rd, bucket`
 
 // ChurnPeerActivity reports each peer's changes per bucket over the window.
 //
@@ -501,6 +513,7 @@ func (q *Q) ChurnPeerActivity(ctx context.Context, f ChurnFilter) ([]ChurnPeerAc
 	var w filters
 	w.eqAddr("router_ip", f.Router)
 	w.eqAddr("peer_ip", f.Peer)
+	w.eqPeerRD("peer_rd", f.PeerRD)
 	w.since("ts_collector", f.Since)
 	w.before("ts_collector", f.Until)
 	w.eqNonEmpty("collector_id", f.Collector)
@@ -510,7 +523,7 @@ func (q *Q) ChurnPeerActivity(ctx context.Context, f ChurnFilter) ([]ChurnPeerAc
 	// column off all three route tables to discard it is work the answer
 	// does not use. ChurnByPeer's own `extra` carries it because that
 	// statement resolves it with argMax.
-	const extra = ", collector_id, peer_ip"
+	const extra = ", collector_id, peer_ip, peer_rd"
 	stmt := fmt.Sprintf(churnPeerActivitySQL,
 		fmt.Sprintf(dumpClassifiedSQL, q.db, "route_unicast", unicastRouteIdentity, where, extra),
 		fmt.Sprintf(dumpClassifiedSQL, q.db, "route_vpn", vpnRouteIdentity, where, extra),
@@ -534,7 +547,7 @@ func (q *Q) ChurnPeerActivity(ctx context.Context, f ChurnFilter) ([]ChurnPeerAc
 	var out []ChurnPeerActivity
 	for rows.Next() {
 		var a ChurnPeerActivity
-		if err := rows.Scan(&a.RouterIP, &a.PeerIP, &a.Bucket, &a.Changes); err != nil {
+		if err := rows.Scan(&a.RouterIP, &a.PeerIP, &a.PeerRD, &a.Bucket, &a.Changes); err != nil {
 			return nil, fmt.Errorf("scan churn peer activity: %w", err)
 		}
 		// Same unmapping every other churn answer does: the client joins
@@ -563,12 +576,13 @@ func (q *Q) ChurnByPeer(ctx context.Context, f ChurnFilter) ([]PeerChurn, error)
 	var w filters
 	w.eqAddr("router_ip", f.Router)
 	w.eqAddr("peer_ip", f.Peer)
+	w.eqPeerRD("peer_rd", f.PeerRD)
 	w.since("ts_collector", f.Since)
 	w.before("ts_collector", f.Until)
 	w.eqNonEmpty("collector_id", f.Collector)
 	where := w.clause()
 
-	const extra = ", collector_id, peer_ip, peer_asn"
+	const extra = ", collector_id, peer_ip, peer_rd, peer_asn"
 	stmt := fmt.Sprintf(churnByPeerSQL,
 		fmt.Sprintf(dumpClassifiedSQL, q.db, "route_unicast", unicastRouteIdentity, where, extra),
 		fmt.Sprintf(dumpClassifiedSQL, q.db, "route_vpn", vpnRouteIdentity, where, extra),
@@ -591,7 +605,7 @@ func (q *Q) ChurnByPeer(ctx context.Context, f ChurnFilter) ([]PeerChurn, error)
 	var out []PeerChurn
 	for rows.Next() {
 		var p PeerChurn
-		if err := rows.Scan(&p.RouterIP, &p.RouterSysname, &p.PeerIP, &p.PeerASN,
+		if err := rows.Scan(&p.RouterIP, &p.RouterSysname, &p.PeerIP, &p.PeerRD, &p.PeerASN,
 			&p.Readvertise, &p.Withdraw, &p.Dump); err != nil {
 			return nil, fmt.Errorf("scan peer churn: %w", err)
 		}
@@ -660,7 +674,7 @@ FROM (
         countIf(NOT is_session_dump AND is_withdraw = 0)       AS readvertise,
         countIf(is_withdraw = 1)                               AS withdraw,
         countIf(is_session_dump)                               AS dump,
-        uniqExact((router_ip, peer_ip, rib, family, path_id))  AS routes,
+        uniqExact((router_ip, peer_ip, peer_rd, rib, family, path_id))  AS routes,
         uniqExact(session_id)                                  AS sessions,
         readvertise + withdraw + dump                          AS total
     FROM (
@@ -682,6 +696,7 @@ func (q *Q) ChurnByPrefix(ctx context.Context, f ChurnFilter) ([]PrefixChurn, er
 	var w filters
 	w.eqAddr("router_ip", f.Router)
 	w.eqAddr("peer_ip", f.Peer)
+	w.eqPeerRD("peer_rd", f.PeerRD)
 	w.since("ts_collector", f.Since)
 	w.before("ts_collector", f.Until)
 	w.eqNonEmpty("collector_id", f.Collector)
@@ -690,7 +705,7 @@ func (q *Q) ChurnByPrefix(ctx context.Context, f ChurnFilter) ([]PrefixChurn, er
 	// Everything the aggregate above reads that the classification does not
 	// already select. The identity's own columns come along because Routes
 	// counts over them.
-	const extra = ", prefix, session_id, collector_id, peer_ip, rib, family, path_id"
+	const extra = ", prefix, session_id, collector_id, peer_ip, peer_rd, rib, family, path_id"
 	stmt := fmt.Sprintf(churnByPrefixSQL,
 		fmt.Sprintf(dumpClassifiedSQL, q.db, "route_unicast", unicastRouteIdentity, where, extra),
 		maxChurnPrefixes,

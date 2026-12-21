@@ -1,6 +1,7 @@
 // Every server call the UI makes goes through this file. Screens import a
 // composable, never an SDK operation and never fetch, so there is exactly one
 // place where a query key, a refetch interval or an error shape is decided.
+import { peerId, peerQuery } from '@/lib/peerId'
 import { useQuery } from '@pinia/colada'
 import { computed, getCurrentScope, onScopeDispose, ref, watch, type Ref } from 'vue'
 import { ASN_BATCH_CAP } from '@/lib/asname'
@@ -405,7 +406,7 @@ export function useRibPage(family: RibFamily, scope: Ref<RibScope | undefined>) 
       // an empty string is a collector id that matches nothing.
       const query = {
         router: s.router,
-        peer: s.peer,
+        ...peerQuery(s.peer),
         cursor,
         limit: 500,
         ...(s.collector ? { collector: s.collector } : {}),
@@ -554,7 +555,7 @@ export function useTopology(scope: Ref<TopologyScope | undefined>) {
     query: async () => {
       const s = scope.value
       if (!s) return undefined
-      return unwrap(await findTopology({ query: s })) as { data: TopologyFanout; meta: Meta }
+      return unwrap(await findTopology({ query: { ...s, ...peerQuery(s.peer) } })) as { data: TopologyFanout; meta: Meta }
     },
   })
 }
@@ -836,7 +837,7 @@ export function useEvents(scope: Ref<EventScope | undefined>, since: Ref<string>
     try {
       const res = unwrap(
         await findPeerEvents({
-          query: { router: s.router, peer: s.peer, since: since.value, cursor, limit: 500 },
+          query: { router: s.router, ...peerQuery(s.peer), since: since.value, cursor, limit: 500 },
         }),
       ) as { data: PeerEvent[]; meta: Meta }
       if (req !== requestId) return
@@ -1000,7 +1001,7 @@ export function useCollectionChurn(
             since: since.value,
             bucket: bucket.value,
             router: scope?.value?.router,
-            peer: scope?.value?.peer,
+            ...peerQuery(scope?.value?.peer),
           },
         }),
       ) as { data: ChurnBucket[]; meta: Meta },
@@ -1113,7 +1114,7 @@ export function useChurnPeersByCollector(
       settled.forEach((r, i) => {
         if (r.status === 'fulfilled') {
           for (const row of r.value.rows) {
-            by.set(churnKey(r.value.collector, row.router_ip, row.peer_ip), row)
+            by.set(churnKey(r.value.collector, row.router_ip, peerId(row)), row)
           }
         } else {
           failed.push(ids.value[i])
@@ -1182,7 +1183,7 @@ export function useCollectionChurnPrefixes(
       if (!s) return { data: [] as PrefixChurn[], meta: {} as Meta }
       return unwrap(
         await collectionChurnPrefixes({
-          query: { since: since.value, router: s.router, peer: s.peer },
+          query: { since: since.value, router: s.router, ...peerQuery(s.peer) },
         }),
       ) as { data: PrefixChurn[]; meta: Meta }
     },

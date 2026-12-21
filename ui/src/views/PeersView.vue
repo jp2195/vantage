@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { peerId, peerLabel } from '@/lib/peerId'
 import Clock from '@/components/Clock.vue'
 import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
@@ -194,7 +195,7 @@ function churnFor(p: Peer) {
   // not a zero. Only the collectors that actually answered get the "absent
   // means archived nothing" reading.
   if (answer.failed.includes(p.collector)) return undefined
-  return answer.by.get(churnKey(p.collector, p.router_ip, p.peer_ip)) ?? null
+  return answer.by.get(churnKey(p.collector, p.router_ip, peerId(p))) ?? null
 }
 
 function archivedRate(p: Peer): number | undefined {
@@ -267,7 +268,7 @@ const filteredRows = computed<PeerRow[]>(() => {
   return rows.value.filter((p) => {
     if (!matchesState(p, stateFilter.value)) return false
     if (!needle) return true
-    const hay = [p.peer_ip, p.router_ip, p.collector, p.rib, String(p.asn), holderName(p.asn) ?? '']
+    const hay = [peerLabel(p), p.router_ip, p.collector, p.rib, String(p.asn), holderName(p.asn) ?? '']
     return hay.some((v) => v.toLowerCase().includes(needle))
   })
 })
@@ -482,9 +483,9 @@ function dumping(p: Peer): boolean {
       <template #cell-peer_ip="{ row }">
         <RouterLink
           class="mono link"
-          :to="`/peers/${(row as Peer).router_ip}/${(row as Peer).peer_ip}`"
-          :title="(row as Peer).peer_ip"
-        >{{ (row as Peer).peer_ip }}</RouterLink>
+          :to="`/peers/${(row as Peer).router_ip}/${peerId(row as Peer)}`"
+          :title="peerLabel(row as Peer)"
+        >{{ peerLabel(row as Peer) }}</RouterLink>
       </template>
       <!-- Titled like the peer beside them, because both can outgrow their
            column: a default Helm install's vantage-collector-0 ellipsizes

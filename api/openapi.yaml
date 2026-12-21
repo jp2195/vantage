@@ -22,8 +22,8 @@
 #     each one on the way out of the scan loop.
 #     EVPNRoute's `ip` and `gateway_ip` are the exception and are NOT
 #     normalized: they are String columns carrying whatever text the decoder
-#     wrote, and for a type-3 route they are "" rather than an address at
-#     all, so there is nothing to unmap. No stored value is mapped today
+#     wrote, and "" on the route types that have none, so there is nothing
+#     to unmap. No stored value is mapped today
 #     (0 of 202 rows), and a caller comparing them to a next hop should
 #     parse and unmap first. TRIGGER for normalizing them in query/: a
 #     decoder or a vendor that emits the ::ffff: form for either column.
@@ -211,6 +211,7 @@ paths:
         - $ref: "#/components/parameters/covers"
         - $ref: "#/components/parameters/router"
         - $ref: "#/components/parameters/peer"
+        - $ref: "#/components/parameters/peerRD"
         - $ref: "#/components/parameters/rib"
         - $ref: "#/components/parameters/originASN"
         - $ref: "#/components/parameters/throughASN"
@@ -239,6 +240,7 @@ paths:
         - $ref: "#/components/parameters/covers"
         - $ref: "#/components/parameters/router"
         - $ref: "#/components/parameters/peer"
+        - $ref: "#/components/parameters/peerRD"
         - $ref: "#/components/parameters/rib"
         - name: family
           in: query
@@ -306,6 +308,7 @@ paths:
           schema: { type: string, enum: [vpn4, vpn6, lu4] }
         - $ref: "#/components/parameters/router"
         - $ref: "#/components/parameters/peer"
+        - $ref: "#/components/parameters/peerRD"
         - $ref: "#/components/parameters/rib"
         - $ref: "#/components/parameters/originASN"
         - $ref: "#/components/parameters/throughASN"
@@ -366,6 +369,7 @@ paths:
           schema: { type: integer, minimum: 1, maximum: 11 }
         - $ref: "#/components/parameters/router"
         - $ref: "#/components/parameters/peer"
+        - $ref: "#/components/parameters/peerRD"
         - $ref: "#/components/parameters/rib"
         - $ref: "#/components/parameters/originASN"
         - $ref: "#/components/parameters/throughASN"
@@ -404,6 +408,7 @@ paths:
           schema: { type: string, default: "1h" }
         - $ref: "#/components/parameters/router"
         - $ref: "#/components/parameters/peer"
+        - $ref: "#/components/parameters/peerRD"
         - $ref: "#/components/parameters/rib"
       responses:
         "200":
@@ -462,6 +467,7 @@ paths:
         - $ref: "#/components/parameters/covers"
         - $ref: "#/components/parameters/router"
         - $ref: "#/components/parameters/peer"
+        - $ref: "#/components/parameters/peerRD"
         - $ref: "#/components/parameters/rib"
         - $ref: "#/components/parameters/originASN"
         - $ref: "#/components/parameters/throughASN"
@@ -545,6 +551,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/router"
         - $ref: "#/components/parameters/peer"
+        - $ref: "#/components/parameters/peerRD"
         - $ref: "#/components/parameters/rib"
         - name: since
           in: query
@@ -628,6 +635,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/routerRequired"
         - $ref: "#/components/parameters/peerRequired"
+        - $ref: "#/components/parameters/peerRD"
         - $ref: "#/components/parameters/rib"
         - $ref: "#/components/parameters/ribCollector"
         - $ref: "#/components/parameters/cursor"
@@ -635,7 +643,7 @@ paths:
       responses:
         "200":
           description: >
-            One page, keyset-ordered by (rib, prefix, path_id). rib is part
+            One page, keyset-ordered by (rib, peer_rd, prefix, path_id). rib is part
             of the page key, not merely a filter: the same (prefix, path_id)
             legitimately appears under in_pre, in_post and loc_rib for one
             peer -- verified in the live archive -- so a key without it would
@@ -666,6 +674,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/routerRequired"
         - $ref: "#/components/parameters/peerRequired"
+        - $ref: "#/components/parameters/peerRD"
         - $ref: "#/components/parameters/rib"
         - $ref: "#/components/parameters/ribCollector"
         - $ref: "#/components/parameters/cursor"
@@ -697,6 +706,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/routerRequired"
         - $ref: "#/components/parameters/peerRequired"
+        - $ref: "#/components/parameters/peerRD"
         - $ref: "#/components/parameters/rib"
         - $ref: "#/components/parameters/ribCollector"
         - $ref: "#/components/parameters/cursor"
@@ -705,8 +715,8 @@ paths:
         "200":
           description: >
             One page, keyset-ordered by rib plus the full EVPN NLRI tuple
-            (route_type, rd, prefix, mac, ip, ethernet_tag, esi, path_id).
-            See /v1/rib/unicast on why rib is part of the key.
+            (peer_rd, route_type, rd, prefix, mac, ip, ethernet_tag, esi, path_id).
+            The ESI counts only for types 1 and 4, as in RFC 7432. See /v1/rib/unicast on why rib is part of the key.
           content:
             application/json:
               schema:
@@ -729,6 +739,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/router"
         - $ref: "#/components/parameters/peer"
+        - $ref: "#/components/parameters/peerRD"
         - $ref: "#/components/parameters/rib"
         - $ref: "#/components/parameters/protocol"
         - $ref: "#/components/parameters/area"
@@ -776,6 +787,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/router"
         - $ref: "#/components/parameters/peer"
+        - $ref: "#/components/parameters/peerRD"
         - $ref: "#/components/parameters/rib"
         - $ref: "#/components/parameters/protocol"
         - $ref: "#/components/parameters/area"
@@ -825,6 +837,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/router"
         - $ref: "#/components/parameters/peer"
+        - $ref: "#/components/parameters/peerRD"
         - $ref: "#/components/parameters/rib"
         - $ref: "#/components/parameters/protocol"
         - $ref: "#/components/parameters/area"
@@ -1116,6 +1129,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/router"
         - $ref: "#/components/parameters/peer"
+        - $ref: "#/components/parameters/peerRD"
         - $ref: "#/components/parameters/churnCollector"
         - $ref: "#/components/parameters/collectionSince"
         - name: bucket
@@ -1197,6 +1211,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/router"
         - $ref: "#/components/parameters/peer"
+        - $ref: "#/components/parameters/peerRD"
         - $ref: "#/components/parameters/churnCollector"
         - $ref: "#/components/parameters/collectionSince"
       responses:
@@ -1256,6 +1271,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/router"
         - $ref: "#/components/parameters/peer"
+        - $ref: "#/components/parameters/peerRD"
         - $ref: "#/components/parameters/churnCollector"
         - $ref: "#/components/parameters/collectionSince"
       responses:
@@ -1475,6 +1491,19 @@ components:
       in: query
       description: Peer IP, plain form.
       schema: { type: string }
+    peerRD:
+      name: peer_rd
+      in: query
+      required: false
+      schema: { type: string }
+      example: "65000:10"
+      description: >
+        The routing instance the peer is in: the BMP Peer Distinguisher,
+        written like a route distinguisher. A router can have peers with one
+        address in several VRFs, and only this tells them apart. Leave it out
+        for every instance; "0:0" asks for the global instance, whose
+        `peer_rd` in an answer is "". On /v1/events it needs router= and
+        peer= beside it.
     churnCollector:
       name: collector
       in: query
@@ -1995,12 +2024,21 @@ components:
             own BMP transport to the router, with the router having said
             nothing. Never folded into down.
 
+    PeerRD:
+      type: string
+      description: >
+        The routing instance the peer is in: the BMP Peer Distinguisher, written
+        like a route distinguisher ("65000:10"), or "" for the global instance.
+        With router_ip and peer_ip it says which peer this is; peer_ip alone does
+        not where a router reuses an address across VRFs.
+
     PeerLocRIB:
       type: object
-      required: [router_ip, peer_ip, reported, archived, has_stat]
+      required: [router_ip, peer_ip, peer_rd, reported, archived, has_stat]
       properties:
         router_ip: { type: string }
         peer_ip: { type: string }
+        peer_rd: { $ref: "#/components/schemas/PeerRD" }
         reported:
           type: integer
           description: >
@@ -2040,7 +2078,7 @@ components:
 
     PeerChurn:
       type: object
-      required: [router_ip, router_sysname, peer_ip, peer_asn, readvertise, withdraw, dump, changes_per_second, activity]
+      required: [router_ip, router_sysname, peer_ip, peer_rd, peer_asn, readvertise, withdraw, dump, changes_per_second, activity]
       properties:
         router_ip: { type: string, description: The router this peer is a peer OF. }
         router_sysname:
@@ -2052,6 +2090,7 @@ components:
             each holding part of one peer's archive. Empty when the router
             sent no sysName TLV.
         peer_ip: { type: string }
+        peer_rd: { $ref: "#/components/schemas/PeerRD" }
         peer_asn:
           type: integer
           format: int64
@@ -2445,11 +2484,12 @@ components:
 
     Peer:
       type: object
-      required: [router_ip, peer_ip, collector, rib, asn, state, dump_states, session_id, routes,
+      required: [router_ip, peer_ip, peer_rd, collector, rib, asn, state, dump_states, session_id, routes,
                  hold_time, mp_families, addpath_families, sys_descr, up_since]
       properties:
         router_ip: { type: string }
         peer_ip: { type: string }
+        peer_rd: { $ref: "#/components/schemas/PeerRD" }
         collector: { type: string }
         rib: { type: string, enum: [in_pre, in_post, out_pre, out_post, loc_rib] }
         asn: { type: integer }
@@ -2709,13 +2749,14 @@ components:
       # is nullable AND it is the field a looking glass reaches for first, so
       # "absent" and "no parseable next hop" being two different shapes on
       # the wire would put the ambiguity exactly where it costs most.
-      required: [router_sysname, router_ip, peer_ip, collector, rib, path_id, next_hop, as_path,
+      required: [router_sysname, router_ip, peer_ip, peer_rd, collector, rib, path_id, next_hop, as_path,
                  origin_asn, dump_state, med, local_pref, communities, large_communities,
                  ext_communities, route_targets]
       properties:
         router_sysname: { type: string }
         router_ip: { type: string }
         peer_ip: { type: string }
+        peer_rd: { $ref: "#/components/schemas/PeerRD" }
         collector: { type: string }
         rib: { type: string, enum: [in_pre, in_post, out_pre, out_post, loc_rib] }
         path_id: { type: integer }
@@ -2813,10 +2854,19 @@ components:
               type: string
               description: '"" for route types that carry no IP prefix.'
             mac: { type: string, description: '"" when absent (non-type-2).' }
-            ip: { type: string, description: '"" when absent.' }
+            ip:
+              type: string
+              description: >
+                A type-2 route's host address, or the originating router's
+                address on types 3 and 4. "" when absent.
             gateway_ip: { type: string }
             ethernet_tag: { type: integer }
-            esi: { type: string }
+            esi:
+              type: string
+              description: >
+                The Ethernet Segment Identifier in hex. It identifies the route
+                on types 1 and 4 only; on types 2 and 5 it is an attribute, and
+                a host that moves to another segment is still one route.
             labels:
               type: array
               items: { type: integer }
@@ -2833,7 +2883,7 @@ components:
       # at all -- the ORDINARY case on this surface rather than the
       # exceptional one -- and that is exactly why "absent" must not be a
       # second way of saying it.
-      required: [ts_collector, ts_router, seq, session_id, router_ip, peer_ip, collector, rib,
+      required: [ts_collector, ts_router, seq, session_id, router_ip, peer_ip, peer_rd, collector, rib,
                  family, prefix, path_id, action, next_hop, as_path]
       properties:
         ts_collector:
@@ -2851,6 +2901,7 @@ components:
           description: Collector-assigned per-(peer, session) sequence (u64 as string); the authoritative order.
         router_ip: { type: string }
         peer_ip: { type: string }
+        peer_rd: { $ref: "#/components/schemas/PeerRD" }
         collector: { type: string }
         rib: { type: string, enum: [in_pre, in_post, out_pre, out_post, loc_rib] }
         family: { type: string }
@@ -2871,7 +2922,7 @@ components:
       # see each one's own description for the two facts that constrain
       # them, and PeerEvent.kind's own description for view_lost.
       required: [ts_collector, ts_router, stream_seq, seq, session_id, router_ip,
-                 router_sysname, peer_ip, peer_asn, collector, rib, kind, down_reason,
+                 router_sysname, peer_ip, peer_rd, peer_asn, collector, rib, kind, down_reason,
                  reason_name, local_ip, local_port, remote_port]
       properties:
         ts_collector:
@@ -2909,6 +2960,7 @@ components:
         router_ip: { type: string }
         router_sysname: { type: string }
         peer_ip: { type: string }
+        peer_rd: { $ref: "#/components/schemas/PeerRD" }
         peer_asn: { type: integer }
         collector: { type: string }
         rib: { type: string, enum: [in_pre, in_post, out_pre, out_post, loc_rib] }
@@ -2944,13 +2996,14 @@ components:
     LSCommon:
       type: object
       required:
-        [router_sysname, router_ip, peer_ip, collector, rib,
+        [router_sysname, router_ip, peer_ip, peer_rd, collector, rib,
          protocol, protocol_name, identifier, asn, bgpls_id, area,
          router_id, node_key, is_withdraw, dump_state]
       properties:
         router_sysname: { type: string }
         router_ip:      { type: string }
         peer_ip:        { type: string }
+        peer_rd:        { $ref: "#/components/schemas/PeerRD" }
         collector:      { type: string }
         rib:            { type: string, enum: [in_pre, in_post, out_pre, out_post, loc_rib] }
         protocol:       { type: integer, minimum: 0, maximum: 255 }
@@ -3019,7 +3072,8 @@ components:
             contract spells that interface_id. The local/remote distinction
             is not lost -- it is carried by which field of LSLink this object
             sits in. This name is the frozen one: the others are free to be
-            renamed, this is not.
+            renamed, this is not. Some routers send it in the BGP-LS Attribute
+            instead of the NLRI; it is reported here either way.
         label:
           type: string
           description: >
@@ -3038,13 +3092,14 @@ components:
     LSLink:
       type: object
       required:
-        [router_sysname, router_ip, peer_ip, collector, rib, protocol,
+        [router_sysname, router_ip, peer_ip, peer_rd, collector, rib, protocol,
          protocol_name, identifier, local, remote, adj_sids, te_metric,
          igp_metric, admin_group, max_bandwidth, is_withdraw, dump_state]
       properties:
         router_sysname: { type: string }
         router_ip:      { type: string }
         peer_ip:        { type: string }
+        peer_rd:        { $ref: "#/components/schemas/PeerRD" }
         collector:      { type: string }
         rib:            { type: string, enum: [in_pre, in_post, out_pre, out_post, loc_rib] }
         protocol:       { type: integer, minimum: 0, maximum: 255 }

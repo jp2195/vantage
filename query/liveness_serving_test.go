@@ -169,7 +169,7 @@ func TestStaleRoutesAreServedOnEveryFamily(t *testing.T) {
 			check("VPNRoutes", len(vpn), err)
 			evpn, err := q.EVPNRoutes(ctx, EVPNRouteFilter{Router: c.router})
 			check("EVPNRoutes", len(evpn), err)
-			rib, _, err := q.RIBPageUnicast(ctx, c.router, c.peer, "", nil, 100)
+			rib, _, err := q.RIBPageUnicast(ctx, RIBScope{Router: c.router, Peer: c.peer}, nil, 100)
 			check("RIBPageUnicast", len(rib), err)
 			g, err := q.TopologyUnicast(ctx, RouteFilter{Prefix: c.prefix, Router: c.router})
 			check("TopologyUnicast routes", int(g.Routes), err)

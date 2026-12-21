@@ -128,12 +128,6 @@ type LsLinkNLRI struct {
 	RemoteIfAddr netip.Addr
 	LinkLocalID  uint32
 	LinkRemoteID uint32
-	// HasLinkID reports whether TLV 258 (Link Local/Remote Identifiers)
-	// appeared in THIS Link NLRI's own descriptor list, RFC 9552 §5.2.2's
-	// literal placement for it. See LsAttrs.HasLinkID for the other place a
-	// real router was observed putting the same TLV number, and
-	// collector.lsLinkMessage for how the two are reconciled.
-	HasLinkID bool
 	// Unknown: see LsNodeNLRI.Unknown -- this Link NLRI's own top-level TLVs
 	// (263 Multi-Topology ID, 261/262 on a link that has IPv4 addresses too,
 	// and any genuinely unrecognized type) plus both node descriptors' nested
@@ -427,14 +421,13 @@ func decodeLsLink(v []byte) (LsLinkNLRI, error) {
 			// link_local_id and link_remote_id are part of
 			// ls_links' identity tail (its ORDER BY), so that collision can
 			// make two distinct parallel adjacencies collapse onto one sort
-			// tuple and lose one at merge time. See LsAttrs.HasLinkID for
-			// the other container this same TLV number was observed in.
+			// tuple and lose one at merge time. See lsAttrLinkLocalRemID
+			// for the other container this TLV number was observed in.
 			if len(val) != 8 {
 				return fmt.Errorf("ls link descriptor: link local/remote identifiers TLV (%d) is %d bytes, want 8", typ, len(val))
 			}
 			l.LinkLocalID = binary.BigEndian.Uint32(val)
 			l.LinkRemoteID = binary.BigEndian.Uint32(val[4:])
-			l.HasLinkID = true
 		default:
 			// 263 (Multi-Topology ID) and any genuinely unknown type,
 			// preserved raw and merged with the node descriptors' unknown
@@ -576,13 +569,8 @@ const (
 	// observed instead sending it inside the BGP-LS Attribute (path
 	// attribute 29) -- see the captured linkAttrHex fixture in
 	// linkstate_test.go (bytes 0102 0008 0000000400000003, local=4 remote=3)
-	// -- with no TLV 258 anywhere in that same UPDATE's Link NLRI.
-	// DecodeLsAttrs previously had no case for 258 at all, so XRd's
-	// placement fell into Unknown and ls_links.link_local_id/link_remote_id
-	// were always 0 -- silently colliding two parallel adjacencies onto one
-	// ls_links sort tuple, since both columns are in that table's identity
-	// tail. See LsAttrs.HasLinkID and collector.lsLinkMessage for how the two
-	// containers are reconciled.
+	// -- with no TLV 258 anywhere in that same UPDATE's Link NLRI. The two are
+	// kept apart all the way to ls_links; see collector.lsLinkMessage.
 	lsAttrLinkLocalRemID = 258
 )
 
@@ -612,21 +600,16 @@ type LsAttrs struct {
 	AdminGroup   uint32
 	MaxBandwidth float32
 
-	// LinkLocalID/LinkRemoteID/HasLinkID: see lsAttrLinkLocalRemID's doc
-	// comment -- this is TLV 258 as XRd 26.1.1 was observed sending it, in
-	// the BGP-LS Attribute rather than the Link NLRI. HasLinkID distinguishes
-	// "0/0 because the TLV was absent from the attribute" from "0/0 because
-	// the TLV legitimately carried zeros", the same way LsLinkNLRI.HasLinkID
-	// does for the NLRI-side placement.
+	// LinkLocalID and LinkRemoteID are TLV 258 as XRd 26.1.1 sends it, in
+	// the BGP-LS Attribute; see lsAttrLinkLocalRemID.
 	LinkLocalID, LinkRemoteID uint32
-	HasLinkID                 bool
 
 	// Prefix attributes (RFC 9085 §2.3), carried alongside a Prefix NLRI.
 	//
 	// PrefixSID is the reason prefix NLRI is decoded at all: node SIDs ride
 	// here and nowhere else, so without it a topology has adjacency SIDs and
 	// no node SIDs. HasPrefixSID distinguishes an absent TLV from a
-	// legitimately-zero SID index, the same problem HasLinkID solves above.
+	// legitimately-zero SID index.
 	//
 	// PrefixSIDFlags is kept rather than dropped because it changes what the
 	// SID MEANS: with the V and L flags set the 4-byte field is an absolute
@@ -755,7 +738,6 @@ func DecodeLsAttrs(b []byte) (LsAttrs, error) {
 			}
 			a.LinkLocalID = binary.BigEndian.Uint32(val)
 			a.LinkRemoteID = binary.BigEndian.Uint32(val[4:])
-			a.HasLinkID = true
 		default:
 			a.Unknown[typ] = append([]byte(nil), val...)
 		}

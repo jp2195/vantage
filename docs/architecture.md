@@ -60,6 +60,14 @@ connected router's session at once, so the flag and the front-end are one
 maintenance action, not two. `deploy/helm/README.md` covers the deployment
 side, including what a front-end has to be told to do.
 
+**What a peer is.** A BMP peer is its router, its address and its Peer
+Distinguisher, the VRF it is in (`peer_rd`, "" outside any VRF); two VRFs may
+reuse one address. BMP sends no withdrawals when a peer goes down, so the
+collector numbers each peer's BGP sessions within its BMP session
+(`peer_session`) and stamps every event with the number. Current state is the
+routes of the peer's latest session, and what an earlier one announced is gone
+with it.
+
 **`collector_id` has to survive a restart.** It is half of session identity —
 current state is `max(session_id)` per `(collector_id, router_ip)` — so if a
 replacement process comes up under a different name, its sessions land under a

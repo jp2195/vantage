@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { peerLabel } from '@/lib/peerId'
 import Clock from '@/components/Clock.vue'
 import { computed, ref } from 'vue'
 import { routerLabel } from '@/lib/routerLabel'
@@ -184,6 +185,7 @@ const EVENTS_MIN_WIDTH = '1120px'
       :empty-hint="emptyHint"
     >
       <template #cell-router_sysname="{ row }"><span :class="{ unnamed: !row.router_sysname }">{{ routerLabel(row.router_sysname) }}</span></template>
+      <template #cell-peer_ip="{ row }">{{ peerLabel(row as PeerEvent) }}</template>
       <template #cell-collector="{ row }">
         <span class="mono">{{ (row as PeerEvent).collector }}</span>
       </template>

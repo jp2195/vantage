@@ -2,7 +2,8 @@
 
 One file per version step after the version 1 baseline, named
 `NNN-description.sql` and applied in lexical order after `schema.sql`:
-`001-collector-beats.sql` moves version 1 to 2. Each ends with a conditional
+`001-collector-beats.sql` moves version 1 to 2 and `002-route-identity.sql`
+version 2 to 3. Each ends with a conditional
 `INSERT INTO vantage.schema_version SELECT N WHERE (SELECT max(version) FROM vantage.schema_version) < N`,
 so applying it twice, or to a database the current `schema.sql` created,
 changes nothing. The Helm schema Job applies every file here in order after
@@ -22,6 +23,15 @@ of these history tables must, in the same file:
    in both.
 2. Backfill the column in the current table if its existing rows need a
    value other than the default.
+
+`eor_current` is the exception: its views name their columns, so a migration
+that adds one there also changes them (`MODIFY QUERY`), as
+`002-route-identity.sql` does.
+
+A column that is part of what a row is about also belongs in the current
+table's sorting key. Append it in the statement that adds it (`ADD COLUMN x,
+MODIFY ORDER BY (..., x)`), which is the only time ClickHouse allows it; the
+primary key stays as it was, so `schema.sql` states both.
 
 The view needs no change. On ClickHouse 24.8 and 26.8 a `SELECT *` view
 reads the history table's columns when each block is inserted and writes

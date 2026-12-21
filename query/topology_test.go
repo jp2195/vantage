@@ -597,19 +597,20 @@ func insertTopoEVPNRoute(t *testing.T, ctx context.Context, q *Q, f routeEVPNFix
 	insertRouteEVPNEvent(t, ctx, q, f)
 }
 
-// seedTopoEVPNRouter writes NINE route_evpn rows that differ from the first in
-// exactly one column of the EVPN route identity apiece:
+// seedTopoEVPNRouter writes NINE route_evpn rows that differ from the first, or
+// from row 2, in exactly one column of the EVPN route identity apiece:
 //
 //	#  differs in      value
 //	1  (the base)      type 2, rd 65094:120, prefix "", mac ..:01,
 //	                   ip 10.94.120.1, tag 0, esi "", path_id 0
-//	2  route_type      3
+//	2  route_type      4
 //	3  rd              65094:121
 //	4  prefix          10.94.121.0/24
 //	5  mac             ..:02
 //	6  ip              10.94.120.2
 //	7  ethernet_tag    7
-//	8  esi             00:01:02:03:04:05:06:07:08:09
+//	8  esi             00:01:02:03:04:05:06:07:08:09, against row 2: only
+//	                   types 1 and 4 have an ESI in their identity
 //	9  path_id         1
 //
 // All nine carry the SAME AS path, 65090 -> 65091, for the reason the VPN
@@ -641,13 +642,13 @@ func seedTopoEVPNRouter(t *testing.T, ctx context.Context, q *Q) {
 	}
 	vary := []func(f *routeEVPNFixture){
 		func(f *routeEVPNFixture) {},
-		func(f *routeEVPNFixture) { f.RouteType = 3 },
+		func(f *routeEVPNFixture) { f.RouteType = 4 },
 		func(f *routeEVPNFixture) { f.RD = "65094:121" },
 		func(f *routeEVPNFixture) { f.Prefix = "10.94.121.0/24" },
 		func(f *routeEVPNFixture) { f.MAC = "00:11:22:33:44:02" },
 		func(f *routeEVPNFixture) { f.IP = "10.94.120.2" },
 		func(f *routeEVPNFixture) { f.EthernetTag = 7 },
-		func(f *routeEVPNFixture) { f.ESI = "00:01:02:03:04:05:06:07:08:09" },
+		func(f *routeEVPNFixture) { f.RouteType, f.ESI = 4, "00:01:02:03:04:05:06:07:08:09" },
 		func(f *routeEVPNFixture) { f.PathID = 1 },
 	}
 	for i, v := range vary {

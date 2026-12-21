@@ -75,6 +75,8 @@ type RouteQuery struct {
 	Covers string
 	Router netip.Addr
 	Peer   netip.Addr
+	// PeerRD narrows Peer to one routing instance; see query.RIBScope.
+	PeerRD string
 	RIB    string
 
 	// The three wide filters, carried verbatim to the query/ filter structs
@@ -118,6 +120,8 @@ func (f RouteFanout) normalized() RouteFanout {
 type RIBQuery struct {
 	Router netip.Addr
 	Peer   netip.Addr
+	// PeerRD narrows Peer to one routing instance; see query.RIBScope.
+	PeerRD string
 	RIB    string
 	Family string
 	Limit  int
@@ -181,7 +185,9 @@ var ribFamilies = []string{"unicast", "vpn", "evpn"}
 // past the cap -- it was never in a position to test that.
 type LSQuery struct {
 	Router, Peer netip.Addr
-	RIB          string
+	// PeerRD narrows Peer to one routing instance; see query.RIBScope.
+	PeerRD string
+	RIB    string
 
 	Protocol string
 	Area     string
@@ -333,7 +339,7 @@ func lsNodeFilter(q LSQuery) (query.LSNodeFilter, error) {
 		return query.LSNodeFilter{}, err
 	}
 	return query.LSNodeFilter{
-		Router: q.Router, Peer: q.Peer, RIB: q.RIB,
+		Router: q.Router, Peer: q.Peer, PeerRD: q.PeerRD, RIB: q.RIB,
 		Protocol: protocol, Area: area, ASN: asn, NodeKey: node,
 		State: state,
 	}, nil
@@ -353,7 +359,7 @@ func lsLinkFilter(q LSQuery) (query.LSLinkFilter, error) {
 		return query.LSLinkFilter{}, err
 	}
 	return query.LSLinkFilter{
-		Router: q.Router, Peer: q.Peer, RIB: q.RIB,
+		Router: q.Router, Peer: q.Peer, PeerRD: q.PeerRD, RIB: q.RIB,
 		Protocol: protocol, Area: area, ASN: asn,
 		LocalNode: local, RemoteNode: remote,
 		State: state,
@@ -370,7 +376,7 @@ func lsPrefixFilter(q LSQuery) (query.LSPrefixFilter, error) {
 		return query.LSPrefixFilter{}, err
 	}
 	return query.LSPrefixFilter{
-		Router: q.Router, Peer: q.Peer, RIB: q.RIB,
+		Router: q.Router, Peer: q.Peer, PeerRD: q.PeerRD, RIB: q.RIB,
 		Protocol: protocol, Area: area, ASN: asn, NodeKey: node,
 		Prefix: q.Prefix, Covers: q.Covers,
 		State: state,
@@ -468,7 +474,7 @@ func (d *directSource) Routes(ctx context.Context, rq RouteQuery) (RouteFanout, 
 	// fan-out to keep in agreement with the first.
 	if out.Unicast, err = d.q.Routes(ctx, query.RouteFilter{
 		Prefix: rq.Prefix, Covers: rq.Covers,
-		Router: rq.Router, Peer: rq.Peer, RIB: rq.RIB,
+		Router: rq.Router, Peer: rq.Peer, PeerRD: rq.PeerRD, RIB: rq.RIB,
 		OriginASN: rq.OriginASN, ThroughASN: rq.ThroughASN,
 		Community: rq.Community,
 	}); err != nil {
@@ -476,7 +482,7 @@ func (d *directSource) Routes(ctx context.Context, rq RouteQuery) (RouteFanout, 
 	}
 	if out.VPN, err = d.q.VPNRoutes(ctx, query.VPNRouteFilter{
 		Prefix: rq.Prefix, Covers: rq.Covers,
-		Router: rq.Router, Peer: rq.Peer, RIB: rq.RIB,
+		Router: rq.Router, Peer: rq.Peer, PeerRD: rq.PeerRD, RIB: rq.RIB,
 		OriginASN: rq.OriginASN, ThroughASN: rq.ThroughASN,
 		Community: rq.Community,
 	}); err != nil {
@@ -484,7 +490,7 @@ func (d *directSource) Routes(ctx context.Context, rq RouteQuery) (RouteFanout, 
 	}
 	if out.EVPN, err = d.q.EVPNRoutes(ctx, query.EVPNRouteFilter{
 		Prefix: rq.Prefix, Covers: rq.Covers,
-		Router: rq.Router, Peer: rq.Peer, RIB: rq.RIB,
+		Router: rq.Router, Peer: rq.Peer, PeerRD: rq.PeerRD, RIB: rq.RIB,
 		OriginASN: rq.OriginASN, ThroughASN: rq.ThroughASN,
 		Community: rq.Community,
 	}); err != nil {
@@ -501,7 +507,8 @@ func (d *directSource) RIB(ctx context.Context, rq RIBQuery) (RouteFanout, error
 	var out RouteFanout
 	// The same pin api/ builds from collector=, so the two transports answer
 	// a -collector walk identically.
-	cur, err := d.q.RIBStart(ctx, rq.Router, rq.Peer, rq.RIB, rq.Collector)
+	scope := query.RIBScope{Router: rq.Router, Peer: rq.Peer, PeerRD: rq.PeerRD, RIB: rq.RIB}
+	cur, err := d.q.RIBStart(ctx, scope, rq.Collector)
 	if err != nil {
 		return RouteFanout{}, err
 	}
@@ -511,15 +518,15 @@ func (d *directSource) RIB(ctx context.Context, rq RIBQuery) (RouteFanout, error
 		switch rq.Family {
 		case "unicast":
 			var page []query.Route
-			page, next, err = d.q.RIBPageUnicast(ctx, rq.Router, rq.Peer, rq.RIB, cur, rq.Limit)
+			page, next, err = d.q.RIBPageUnicast(ctx, scope, cur, rq.Limit)
 			out.Unicast = append(out.Unicast, page...)
 		case "vpn":
 			var page []query.VPNRoute
-			page, next, err = d.q.RIBPageVPN(ctx, rq.Router, rq.Peer, rq.RIB, cur, rq.Limit)
+			page, next, err = d.q.RIBPageVPN(ctx, scope, cur, rq.Limit)
 			out.VPN = append(out.VPN, page...)
 		case "evpn":
 			var page []query.EVPNRoute
-			page, next, err = d.q.RIBPageEVPN(ctx, rq.Router, rq.Peer, rq.RIB, cur, rq.Limit)
+			page, next, err = d.q.RIBPageEVPN(ctx, scope, cur, rq.Limit)
 			out.EVPN = append(out.EVPN, page...)
 		default:
 			return RouteFanout{}, fmt.Errorf("unknown family %q, want one of %s",
@@ -737,6 +744,7 @@ func (a *apiSource) Routes(ctx context.Context, rq RouteQuery) (RouteFanout, err
 	setIf(q, "rib", rq.RIB)
 	setAddr(q, "router", rq.Router)
 	setAddr(q, "peer", rq.Peer)
+	setIf(q, "peer_rd", rq.PeerRD)
 	setASN(q, "origin_asn", rq.OriginASN)
 	setASN(q, "through_asn", rq.ThroughASN)
 	setIf(q, "community", rq.Community)
@@ -755,6 +763,7 @@ func (a *apiSource) RIB(ctx context.Context, rq RIBQuery) (RouteFanout, error) {
 		q := url.Values{}
 		setAddr(q, "router", rq.Router)
 		setAddr(q, "peer", rq.Peer)
+		setIf(q, "peer_rd", rq.PeerRD)
 		setIf(q, "rib", rq.RIB)
 		// Sent on every page, not just the first: the API accepts a
 		// collector= that agrees with the cursor's own, and refuses one that
@@ -852,6 +861,7 @@ func lsParams(q LSQuery) url.Values {
 	v := url.Values{}
 	setAddr(v, "router", q.Router)
 	setAddr(v, "peer", q.Peer)
+	setIf(v, "peer_rd", q.PeerRD)
 	setIf(v, "rib", q.RIB)
 	setIf(v, "protocol", q.Protocol)
 	setIf(v, "area", q.Area)
@@ -1027,6 +1037,7 @@ func peerFromWire(w api.WirePeer) (query.Peer, error) {
 	return query.Peer{
 		RouterIP:   router,
 		PeerIP:     peer,
+		PeerRD:     w.PeerRD,
 		Collector:  w.Collector,
 		RIB:        w.RIB,
 		ASN:        w.ASN,
@@ -1102,6 +1113,7 @@ func unicastFromWire(w api.WireUnicastRoute) (query.Route, error) {
 		RouterSysName:    w.RouterSysName,
 		RouterIP:         routerIP,
 		PeerIP:           peerIP,
+		PeerRD:           w.PeerRD,
 		NextHop:          nextHop,
 		Collector:        w.Collector,
 		RIB:              w.RIB,
@@ -1133,6 +1145,7 @@ func vpnFromWire(w api.WireVPNRoute) (query.VPNRoute, error) {
 		RouterSysName: w.RouterSysName,
 		RouterIP:      routerIP,
 		PeerIP:        peerIP,
+		PeerRD:        w.PeerRD,
 		NextHop:       nextHop,
 		Collector:     w.Collector,
 		RIB:           w.RIB,
@@ -1166,6 +1179,7 @@ func evpnFromWire(w api.WireEVPNRoute) (query.EVPNRoute, error) {
 		RouterSysName:    w.RouterSysName,
 		RouterIP:         routerIP,
 		PeerIP:           peerIP,
+		PeerRD:           w.PeerRD,
 		NextHop:          nextHop,
 		Collector:        w.Collector,
 		RIB:              w.RIB,
@@ -1229,6 +1243,7 @@ func lsNodeFromWire(w api.WireLSNode) (query.LSNode, error) {
 		RouterSysName: w.RouterSysName,
 		RouterIP:      routerIP,
 		PeerIP:        peerIP,
+		PeerRD:        w.PeerRD,
 		Collector:     w.Collector,
 		RIB:           w.RIB,
 		Protocol:      w.Protocol,
@@ -1259,6 +1274,7 @@ func lsPrefixFromWire(w api.WireLSPrefix) (query.LSPrefix, error) {
 		RouterSysName:  w.RouterSysName,
 		RouterIP:       routerIP,
 		PeerIP:         peerIP,
+		PeerRD:         w.PeerRD,
 		Collector:      w.Collector,
 		RIB:            w.RIB,
 		Protocol:       w.Protocol,
@@ -1327,6 +1343,7 @@ func lsLinkFromWire(w api.WireLSLink) (query.LSLink, error) {
 		RouterSysName: w.RouterSysName,
 		RouterIP:      routerIP,
 		PeerIP:        peerIP,
+		PeerRD:        w.PeerRD,
 		Collector:     w.Collector,
 		RIB:           w.RIB,
 		Protocol:      w.Protocol,
@@ -1564,7 +1581,7 @@ func cmdQueryPeers(args []string) error {
 		fmt.Fprintln(w, "ROUTER\tPEER\tRIB\tASN\tSTATE\tROUTES\tDUMP STATES")
 		for _, p := range rows {
 			rowf(w, "%s\t%s\t%s\t%d\t%s\t%d\t%s\n",
-				p.RouterIP, p.PeerIP, p.RIB, p.ASN, p.State, p.Routes,
+				p.RouterIP, peerCell(p.PeerIP, p.PeerRD), p.RIB, p.ASN, p.State, p.Routes,
 				orDash(joinDumpStates(p.DumpStates)))
 		}
 	})
@@ -1611,6 +1628,7 @@ func cmdQueryRoutes(args []string) error {
 	covers := fs.String("covers", "", "address the route must contain")
 	router := fs.String("router", "", "restrict to one router IP")
 	peer := fs.String("peer", "", "restrict to one peer IP")
+	peerRD := fs.String("peer-rd", "", "restrict -peer to one routing instance, by route distinguisher; 0:0 is the global one")
 	rib := fs.String("rib", "", "restrict to one BMP RIB view")
 	// The three wide filters. They are strings rather than fs.Uint64 so
 	// that "not asked" is the empty string and an explicit 0 stays
@@ -1653,7 +1671,7 @@ func cmdQueryRoutes(args []string) error {
 
 	out, err := src.Routes(ctx, RouteQuery{
 		Prefix: *prefix, Covers: *covers,
-		Router: routerAddr, Peer: peerAddr, RIB: *rib,
+		Router: routerAddr, Peer: peerAddr, PeerRD: *peerRD, RIB: *rib,
 		OriginASN: origin, ThroughASN: through, Community: *community,
 	})
 	if err != nil {
@@ -1667,6 +1685,7 @@ func cmdQueryRIB(args []string) error {
 	f := registerQueryFlags(fs)
 	router := fs.String("router", "", "router IP (required)")
 	peer := fs.String("peer", "", "peer IP (required)")
+	peerRD := fs.String("peer-rd", "", "restrict -peer to one routing instance, by route distinguisher; 0:0 is the global one")
 	rib := fs.String("rib", "", "restrict to one BMP RIB view")
 	collector := fs.String("collector", "",
 		"walk this collector's view of the router; required when more than one collector watches it")
@@ -1697,7 +1716,7 @@ func cmdQueryRIB(args []string) error {
 	defer closeFn()
 
 	out, err := src.RIB(ctx, RIBQuery{
-		Router: routerAddr, Peer: peerAddr, RIB: *rib,
+		Router: routerAddr, Peer: peerAddr, PeerRD: *peerRD, RIB: *rib,
 		Family: *family, Limit: ribWalkLimit(*limit), Collector: *collector,
 	})
 	if err != nil {
@@ -1750,11 +1769,11 @@ func ribWalkLimit(flagValue int) int {
 // for the identical reason -- one definition rather than three that could
 // drift apart.
 type lsFlags struct {
-	router, peer *string
-	rib          *string
-	protocol     *string
-	area, asn    *string
-	state        *string
+	router, peer, peerRD *string
+	rib                  *string
+	protocol             *string
+	area, asn            *string
+	state                *string
 }
 
 // registerLSFlags declares lsFlags on fs. Area, ASN and State are fs.String,
@@ -1766,6 +1785,7 @@ func registerLSFlags(fs *flag.FlagSet) lsFlags {
 	return lsFlags{
 		router: fs.String("router", "", "restrict to one router IP"),
 		peer:   fs.String("peer", "", "restrict to one peer IP"),
+		peerRD: fs.String("peer-rd", "", "restrict -peer to one routing instance, by route distinguisher; 0:0 is the global one"),
 		rib:    fs.String("rib", "", "restrict to one BMP RIB view"),
 		protocol: fs.String("protocol", "", "BGP-LS Protocol-ID: a decimal "+
 			"1-255 or a registry name (isis-l2, ospfv2, direct, static, ...)"),
@@ -1801,7 +1821,7 @@ func (f lsFlags) query(node, localNode, remoteNode, prefix, covers string) (LSQu
 		return LSQuery{}, fmt.Errorf("-peer: %w", err)
 	}
 	return LSQuery{
-		Router: router, Peer: peer, RIB: *f.rib,
+		Router: router, Peer: peer, PeerRD: *f.peerRD, RIB: *f.rib,
 		Protocol: *f.protocol, Area: *f.area, ASN: *f.asn,
 		Node: node, LocalNode: localNode, RemoteNode: remoteNode,
 		Prefix: prefix, Covers: covers,
@@ -1872,7 +1892,7 @@ func cmdQueryLSNodes(args []string) error {
 		fmt.Fprintln(w, "SYSNAME\tROUTER\tPEER\tPROTOCOL\tAREA\tASN\tNODE KEY\tNAME\tROUTER ID\tSTATE")
 		for _, n := range rows {
 			rowf(w, "%s\t%s\t%s\t%s\t%d\t%d\t%d\t%s\t%s\t%s\n",
-				orDash(n.RouterSysName), n.RouterIP, n.PeerIP,
+				orDash(n.RouterSysName), n.RouterIP, peerCell(n.PeerIP, n.PeerRD),
 				protocolLabel(n.Protocol), n.Area, n.ASN, n.NodeKey,
 				orDash(n.Name), orDash(n.RouterID), lsStateLabel(n.IsWithdraw))
 		}
@@ -1949,7 +1969,7 @@ func cmdQueryLSLinks(args []string) error {
 		fmt.Fprintln(w, "SYSNAME\tROUTER\tPEER\tPROTOCOL\tLOCAL\tLOCAL AREA\tLOCAL ASN\tREMOTE\tREMOTE AREA\tREMOTE ASN\tLABEL SRC\tSTATE")
 		for _, l := range rows {
 			rowf(w, "%s\t%s\t%s\t%s\t%s\t%d\t%d\t%s\t%d\t%d\t%s\t%s\n",
-				orDash(l.RouterSysName), l.RouterIP, l.PeerIP,
+				orDash(l.RouterSysName), l.RouterIP, peerCell(l.PeerIP, l.PeerRD),
 				protocolLabel(l.Protocol),
 				orDash(l.Local.Label), l.Local.Area, l.Local.ASN,
 				orDash(l.Remote.Label), l.Remote.Area, l.Remote.ASN,
@@ -2003,7 +2023,7 @@ func cmdQueryLSPrefixes(args []string) error {
 		fmt.Fprintln(w, "SYSNAME\tROUTER\tPEER\tPROTOCOL\tAREA\tASN\tNODE KEY\tROUTER ID\tPREFIX\tSTATE")
 		for _, p := range rows {
 			rowf(w, "%s\t%s\t%s\t%s\t%d\t%d\t%d\t%s\t%s\t%s\n",
-				orDash(p.RouterSysName), p.RouterIP, p.PeerIP,
+				orDash(p.RouterSysName), p.RouterIP, peerCell(p.PeerIP, p.PeerRD),
 				protocolLabel(p.Protocol),
 				p.Area, p.ASN, p.NodeKey, orDash(p.RouterID), p.Prefix,
 				lsStateLabel(p.IsWithdraw))
@@ -2012,6 +2032,16 @@ func cmdQueryLSPrefixes(args []string) error {
 }
 
 // ---- output ----
+
+// peerCell is a table's PEER column: the address, and the routing instance
+// beside it unless that is the global one. A router can hold the same peer
+// address in several.
+func peerCell(ip netip.Addr, rd string) string {
+	if rd == "" {
+		return ip.String()
+	}
+	return ip.String() + " (" + rd + ")"
+}
 
 // emitFanout renders whichever families the answer holds.
 //
@@ -2039,7 +2069,7 @@ func emitFanout(out RouteFanout, format string) error {
 			fmt.Fprintln(w, "FAMILY\tPREFIX\tPATH\tROUTER\tPEER\tRIB\tNEXT HOP\tAS PATH\tDUMP")
 			for _, r := range out.Unicast {
 				rowf(w, "%s\t%s\t%d\t%s\t%s\t%s\t%s\t%s\t%s\n",
-					r.Family, r.Prefix, r.PathID, r.RouterIP, r.PeerIP, r.RIB,
+					r.Family, r.Prefix, r.PathID, r.RouterIP, peerCell(r.PeerIP, r.PeerRD), r.RIB,
 					orDash(addrOrDash(r.NextHop)), asPath(r.ASPath), r.DumpState)
 			}
 		}
@@ -2058,7 +2088,7 @@ func emitFanout(out RouteFanout, format string) error {
 				}
 				rowf(w, "%s\t%s\t%s\t%d\t%s\t%s\t%s\t%s\t%s\t%s\n",
 					r.Family, orDash(r.RD), r.Prefix, r.PathID, label, r.RouterIP,
-					r.PeerIP, r.RIB, orDash(addrOrDash(r.NextHop)), r.DumpState)
+					peerCell(r.PeerIP, r.PeerRD), r.RIB, orDash(addrOrDash(r.NextHop)), r.DumpState)
 			}
 		}
 		if len(out.EVPN) > 0 {
@@ -2069,7 +2099,7 @@ func emitFanout(out RouteFanout, format string) error {
 			for _, r := range out.EVPN {
 				rowf(w, "%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
 					r.RouteType, orDash(r.RD), orDash(r.Prefix), orDash(r.MAC),
-					orDash(r.IP), r.RouterIP, r.PeerIP, r.RIB, r.DumpState)
+					orDash(r.IP), r.RouterIP, peerCell(r.PeerIP, r.PeerRD), r.RIB, r.DumpState)
 			}
 		}
 	})

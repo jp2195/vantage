@@ -428,24 +428,19 @@ func TestClickHouseLinkStateFromCorpus(t *testing.T) {
 	}
 
 	// XRd 26.1.1 sends TLV 258 (Link Local/Remote
-	// Identifiers) inside the BGP-LS Attribute, not the Link NLRI --
-	// DecodeLsAttrs previously had no case for 258 at all, so
-	// link_local_id/link_remote_id were always 0 for every row this corpus
-	// produces. Both columns are in ls_links' ORDER BY identity tail, so a
-	// 0/0 pair (indistinguishable from an unnumbered link) is exactly the
-	// condition that let two parallel adjacencies between one router pair
-	// collapse onto one sort tuple and lose one at merge time -- queried
-	// here against the real, replayed, merged table, not just the in-memory
-	// decode bgp.TestDecodeLsAttrsLink already covers.
+	// Identifiers) inside the BGP-LS Attribute, not the Link NLRI. They are
+	// stored beside the NLRI's link ids, not in them: link_local_id and
+	// link_remote_id are part of a link's identity, and a withdrawal carries
+	// no attribute to match them with.
 	var remoteID uint32
 	if err := ch.conn.QueryRow(ctx, qualify(ch,
-		"SELECT link_remote_id FROM vantage.ls_links "+
-			"WHERE router_sysname = 'xr-p1' AND link_local_id = 4")).
+		"SELECT attr_link_remote_id FROM vantage.ls_links "+
+			"WHERE router_sysname = 'xr-p1' AND attr_link_local_id = 4")).
 		Scan(&remoteID); err != nil {
-		t.Fatalf("query ls_links (link_local_id=4): %v", err)
+		t.Fatalf("query ls_links (attr_link_local_id=4): %v", err)
 	}
 	if remoteID != 3 {
-		t.Errorf("link_remote_id for link_local_id=4 = %d, want 3 (the real captured attribute-side value)", remoteID)
+		t.Errorf("attr_link_remote_id for attr_link_local_id=4 = %d, want 3 (the real captured attribute-side value)", remoteID)
 	}
 
 	// router_id_v4 is decoded and put on the wire, and the writer must

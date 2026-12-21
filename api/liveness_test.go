@@ -65,7 +65,7 @@ func rowTargets(t *testing.T, s *Server, c apiLivenessCase) map[string]string {
 	rib := "?router=" + c.router + "&peer=" + c.peer + "&collector=" + c.collector
 	ls := "?router=" + c.router + "&peer=" + c.peer
 	router, peer := netip.MustParseAddr(c.router), netip.MustParseAddr(c.peer)
-	start, err := s.q.RIBStart(t.Context(), router, peer, "in_pre", c.collector)
+	start, err := s.q.RIBStart(t.Context(), query.RIBScope{Router: router, Peer: peer, RIB: "in_pre"}, c.collector)
 	if err != nil || start == nil {
 		t.Fatalf("pin %s's walk of %s: %v, %v", c.collector, c.router, start, err)
 	}

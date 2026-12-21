@@ -685,6 +685,7 @@ func TestGoldenVPNRoute(t *testing.T) {
 		RouterSysName:    "ceos-1",
 		RouterIP:         netip.MustParseAddr("10.0.103.61"),
 		PeerIP:           netip.MustParseAddr("10.0.103.62"),
+		PeerRD:           "65000:10",
 		NextHop:          netip.MustParseAddr("10.0.103.62"),
 		Collector:        "cml",
 		RIB:              "in_post",
@@ -704,7 +705,7 @@ func TestGoldenVPNRoute(t *testing.T) {
 		ExtCommunities:   []string{"rt:65000:1"},
 		DumpState:        "complete",
 	}))
-	want := `{"router_sysname":"ceos-1","router_ip":"10.0.103.61","peer_ip":"10.0.103.62",` +
+	want := `{"router_sysname":"ceos-1","router_ip":"10.0.103.61","peer_ip":"10.0.103.62","peer_rd":"65000:10",` +
 		`"collector":"cml","rib":"in_post","path_id":1,"next_hop":"10.0.103.62",` +
 		`"as_path":[65001,65002],"origin_asn":65002,"med":0,"local_pref":100,` +
 		`"communities":["65000:100"],"large_communities":["65000:1:2"],` +

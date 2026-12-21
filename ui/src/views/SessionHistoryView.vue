@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { peerId, peerLabel } from '@/lib/peerId'
 import Clock from '@/components/Clock.vue'
 import { computed, ref, watch } from 'vue'
 import { routerLabel } from '@/lib/routerLabel'
@@ -122,7 +123,7 @@ const seedIsArchived = computed(() => {
   if (!r || !p) return false
   const answered = livePeers.value?.data
   if (!answered) return false
-  return !answered.some((row) => row.peer_ip === p)
+  return !answered.some((row) => peerId(row) === p)
 })
 
 // No `session`: there is none to carry for a peer with no current session,
@@ -260,7 +261,7 @@ const SESSION_HISTORY_MIN_WIDTH = '950px'
   <section class="screen">
     <ScreenHeader
       title="Session history"
-      :eyebrow="scope ? [scope.router, scope.peer] : ['choose a router and peer']"
+      :eyebrow="scope ? [scope.router, peerLabel(scope.peer)] : ['choose a router and peer']"
       :counts="counts"
     />
     <!-- pins-collector is false: /v1/events takes router, peer, rib, since,

@@ -126,30 +126,25 @@ func TestEVPNRoutes(t *testing.T) {
 		}
 	})
 
-	// Fixture-only, and it has to be: the archive's 202 rows carry exactly
-	// two ESI values -- all-zero on every type-2 and type-5 row, empty on
-	// every type-3 -- and never two under one NLRI, so nothing there can
-	// falsify a query that leaves esi out of the route key.
-	t.Run("two routes differing only in ESI are two routes", func(t *testing.T) {
+	// RFC 7432 makes the ESI part of an Ethernet A-D route's key and not of a
+	// MAC/IP route's: a host that moves to another segment is one route.
+	t.Run("an ESI identifies a type-1 route and not a type-2 one", func(t *testing.T) {
 		got := mustEVPNRoutes(t, ctx, q, EVPNRouteFilter{RD: evpnFixtureRDESI})
-		if len(got) != 2 {
-			t.Fatalf("got %d rows, want 2 -- an ESI is part of an EVPN route's "+
-				"identity the same way a path-id is part of a unicast route's: %+v",
-				len(got), got)
+		if len(got) != 3 {
+			t.Fatalf("got %d rows, want two type-1 routes and one type-2: %+v", len(got), got)
 		}
-		if got[0].ESI == got[1].ESI {
-			t.Fatalf("both rows carry ESI %q; the fixture is not adversarial", got[0].ESI)
-		}
-		// ORDER BY carries esi, so the all-zero one sorts first. Without it
-		// the pair has no tie-break at all and which row lands where is
-		// unspecified.
-		if got[0].ESI != evpnFixtureESIZero || got[1].ESI != evpnFixtureESIOther {
-			t.Errorf("got ESIs %q, %q in that order, want %q, %q",
-				got[0].ESI, got[1].ESI, evpnFixtureESIZero, evpnFixtureESIOther)
-		}
-		if got[0].NextHop == got[1].NextHop {
-			t.Errorf("both rows carry next hop %s; the two are indistinguishable "+
-				"in the answer even though the query kept them apart", got[0].NextHop)
+		for i, want := range []struct {
+			routeType uint8
+			esi       string
+			nextHop   string
+		}{
+			{1, evpnFixtureESIZero, "10.9.90.71"},
+			{1, evpnFixtureESIOther, "10.9.90.72"},
+			{2, evpnFixtureESIOther, "10.9.90.74"},
+		} {
+			if r := got[i]; r.RouteType != want.routeType || r.ESI != want.esi || r.NextHop.String() != want.nextHop {
+				t.Errorf("row %d is type %d, ESI %q, next hop %s; want %+v", i, r.RouteType, r.ESI, r.NextHop, want)
+			}
 		}
 	})
 

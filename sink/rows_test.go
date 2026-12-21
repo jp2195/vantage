@@ -372,6 +372,8 @@ func evpnColumn(r EvpnRow, col string) (string, bool) {
 		return r.ESI, true
 	case "path_id":
 		return fmt.Sprint(r.PathID), true
+	case "nlri_hash":
+		return fmt.Sprint(r.NLRIHash), true
 	case "is_withdraw":
 		return fmt.Sprint(r.IsWithdraw), true
 	}
@@ -395,6 +397,8 @@ func lsNodeColumn(r LsNodeRow, col string) (string, bool) {
 		return fmt.Sprint(r.Area), true
 	case "router_id":
 		return r.RouterID, true
+	case "nlri_hash":
+		return fmt.Sprint(r.NLRIHash), true
 	case "is_withdraw":
 		return fmt.Sprint(r.IsWithdraw), true
 	}
@@ -434,6 +438,8 @@ func lsLinkColumn(r LsLinkRow, col string) (string, bool) {
 		return fmt.Sprint(r.LinkLocalID), true
 	case "link_remote_id":
 		return fmt.Sprint(r.LinkRemoteID), true
+	case "nlri_hash":
+		return fmt.Sprint(r.NLRIHash), true
 	case "is_withdraw":
 		return fmt.Sprint(r.IsWithdraw), true
 	}

@@ -39,6 +39,7 @@ const OBSERVER = {
   router_sysname: 'nx-p3',
   router_ip: '10.0.0.11',
   peer_ip: '10.0.0.21',
+  peer_rd: '',
   collector: 'dev-c1',
   rib: 'in_pre',
   protocol: 3,

@@ -156,15 +156,15 @@ func (s *Server) handleTopology(w http.ResponseWriter, r *http.Request) {
 	// functions ignore it, and setting it anyway would put a number in the
 	// filter that nothing reads.
 	uf := query.RouteFilter{
-		Prefix: prefix, Covers: covers, Router: router, Peer: peer, RIB: rib,
+		Prefix: prefix, Covers: covers, Router: router, Peer: peer, PeerRD: p.str("peer_rd"), RIB: rib,
 		OriginASN: originASN, ThroughASN: throughASN, Community: comm,
 	}
 	vf := query.VPNRouteFilter{
-		Prefix: prefix, Covers: covers, Router: router, Peer: peer, RIB: rib,
+		Prefix: prefix, Covers: covers, Router: router, Peer: peer, PeerRD: p.str("peer_rd"), RIB: rib,
 		OriginASN: originASN, ThroughASN: throughASN, Community: comm,
 	}
 	ef := query.EVPNRouteFilter{
-		Prefix: prefix, Covers: covers, Router: router, Peer: peer, RIB: rib,
+		Prefix: prefix, Covers: covers, Router: router, Peer: peer, PeerRD: p.str("peer_rd"), RIB: rib,
 		OriginASN: originASN, ThroughASN: throughASN, Community: comm,
 	}
 

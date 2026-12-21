@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { peerId, peerLabel } from '@/lib/peerId'
 import Clock from '@/components/Clock.vue'
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
@@ -53,7 +54,7 @@ const { data, isPending, error } = usePeers(routerIp, ref(undefined))
 const peerRows = computed<Peer[]>(
   () =>
     data.value?.data.filter(
-      (p: Peer) => p.peer_ip === route.params.peer && p.router_ip === route.params.router,
+      (p: Peer) => peerId(p) === route.params.peer && p.router_ip === route.params.router,
     ) ?? [],
 )
 
@@ -102,7 +103,7 @@ const WINDOW_SHORT = 'last 24h'
 const eventScope = computed<EventScope | undefined>(() => {
   const rows = peerRows.value
   if (!rows.length) return undefined
-  return { router: rows[0].router_ip, peer: rows[0].peer_ip, session: rows[0].session_id }
+  return { router: rows[0].router_ip, peer: peerId(rows[0]), session: rows[0].session_id }
 })
 const history = useEvents(eventScope, ref(WINDOW))
 
@@ -161,7 +162,7 @@ const CHURN_BUCKET = '30m'
 const churnScope = computed(() => {
   const rows = peerRows.value
   if (!rows.length) return undefined
-  return { router: rows[0].router_ip, peer: rows[0].peer_ip }
+  return { router: rows[0].router_ip, peer: peerId(rows[0]) }
 })
 const churn = useCollectionChurn(ref(WINDOW), ref(CHURN_BUCKET), churnScope)
 const prefixChurn = useCollectionChurnPrefixes(ref(WINDOW), churnScope)
@@ -401,7 +402,7 @@ const endpoints = computed(() => {
       <template v-else>
         <div class="head">
           <ScreenHeader
-            :title="peerRows[0].peer_ip"
+            :title="peerLabel(peerRows[0])"
             :eyebrow="[`as${peerRows[0].asn}`, ...collectors]"
           />
           <!-- The state belongs beside the subject: one pill per rib
@@ -424,7 +425,7 @@ const endpoints = computed(() => {
           <RouterLink
             class="action btn"
             data-action="routes"
-            :to="{ path: '/routes', query: { router: peerRows[0].router_ip, peer: peerRows[0].peer_ip } }"
+            :to="{ path: '/routes', query: { router: peerRows[0].router_ip, peer: peerId(peerRows[0]) } }"
           >
             <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h8" /></svg>
             Route table
@@ -432,7 +433,7 @@ const endpoints = computed(() => {
           <RouterLink
             class="action btn"
             data-action="history"
-            :to="{ path: '/session-history', query: { router: peerRows[0].router_ip, peer: peerRows[0].peer_ip } }"
+            :to="{ path: '/session-history', query: { router: peerRows[0].router_ip, peer: peerId(peerRows[0]) } }"
           >
             <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8a6 6 0 1 0 12 0a6 6 0 1 0-12 0M8 4.8V8l2.2 1.6" /></svg>
             Session history
@@ -536,7 +537,7 @@ const endpoints = computed(() => {
                 class="link"
                 :to="{
                   path: '/session-history',
-                  query: { router: peerRows[0].router_ip, peer: peerRows[0].peer_ip },
+                  query: { router: peerRows[0].router_ip, peer: peerId(peerRows[0]) },
                 }"
                 >Full history, over a window you choose</RouterLink
               >

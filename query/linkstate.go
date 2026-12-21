@@ -1,6 +1,7 @@
 package query
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/netip"
@@ -44,11 +45,11 @@ import (
 // this CTE ever answers for.
 const lsEorCTE = `,
 eor AS (
-    SELECT collector_id, router_ip, peer_ip, rib, session_id,
+    SELECT collector_id, router_ip, peer_ip, peer_rd, rib, session_id, peer_session,
            toUInt8(1) AS marked
     FROM %[1]s.eor_current
     WHERE family = 'ls'
-    GROUP BY collector_id, router_ip, peer_ip, rib, session_id
+    GROUP BY collector_id, router_ip, peer_ip, peer_rd, rib, session_id, peer_session
 )`
 
 // LSNode is one row of LSNodes: one link-state node as ONE observer
@@ -67,7 +68,10 @@ eor AS (
 type LSNode struct {
 	RouterSysName    string
 	RouterIP, PeerIP netip.Addr
-	Collector, RIB   string
+	// PeerRD is the routing instance the peer is in, as the route
+	// distinguisher BMP names it by, or "" for the global one.
+	PeerRD         string
+	Collector, RIB string
 
 	Protocol   uint8
 	Identifier uint64
@@ -87,6 +91,9 @@ type LSNode struct {
 
 	IsWithdraw bool
 	DumpState  string
+
+	// nlriHash is the row's nlri_hash, which only a walk's cursor needs.
+	nlriHash uint64
 }
 
 // lsNodesSQL is routesSQL's shape over ls_nodes_current: the same
@@ -143,7 +150,7 @@ type LSNode struct {
 const lsNodesSQL = "WITH " + peerStateCTE + peerUpCTE + lsEorCTE + `
 SELECT
     argMax(n.router_sysname, (n.seq, n.stream_seq)) AS sysname,
-    n.router_ip, n.peer_ip, n.collector_id, n.rib,
+    n.router_ip, n.peer_ip, n.peer_rd, n.collector_id, n.rib,
     n.protocol, n.identifier, n.asn, n.bgpls_id, n.area, n.router_id, n.node_key,
     argMax(n.router_id_v4,  (n.seq, n.stream_seq)) AS live_router_id_v4,
     argMax(n.name,          (n.seq, n.stream_seq)) AS live_name,
@@ -153,7 +160,8 @@ SELECT
     argMax(n.srlb_size,     (n.seq, n.stream_seq)) AS live_srlb_size,
     argMax(n.sr_algorithms, (n.seq, n.stream_seq)) AS live_sr_algorithms,
     argMax(n.is_withdraw,   (n.seq, n.stream_seq)) AS live_is_withdraw,
-    any(` + dumpStateExpr + `)                     AS dump_state
+    any(` + dumpStateExpr + `)                     AS dump_state,
+    n.nlri_hash
 FROM %[1]s.ls_nodes_current n
 INNER JOIN cur
     ON n.collector_id = cur.collector_id
@@ -163,22 +171,27 @@ INNER JOIN peer_up
     ON n.collector_id = peer_up.collector_id
    AND n.router_ip    = peer_up.router_ip
    AND n.peer_ip      = peer_up.peer_ip
+   AND n.peer_rd      = peer_up.peer_rd
+   AND n.peer_session = peer_up.peer_session
    AND cur.sid        = peer_up.sid
 LEFT JOIN peer_state
     ON n.collector_id = peer_state.collector_id
    AND n.router_ip    = peer_state.router_ip
    AND n.peer_ip      = peer_state.peer_ip
+   AND n.peer_rd      = peer_state.peer_rd
    AND n.rib          = peer_state.rib
    AND cur.sid        = peer_state.sid
 LEFT JOIN eor
     ON eor.collector_id = n.collector_id
    AND eor.router_ip    = n.router_ip
    AND eor.peer_ip      = n.peer_ip
+   AND eor.peer_rd      = n.peer_rd
+   AND eor.peer_session = n.peer_session
    AND eor.rib          = n.rib
    AND eor.session_id   = cur.sid
 WHERE ` + servedGate + `%[2]s
-GROUP BY n.collector_id, n.router_ip, n.peer_ip, n.rib,
-         n.protocol, n.identifier, n.asn, n.bgpls_id, n.area, n.router_id, n.node_key
+GROUP BY n.collector_id, n.router_ip, n.peer_ip, n.peer_rd, n.rib,
+         n.protocol, n.identifier, n.asn, n.bgpls_id, n.area, n.router_id, n.node_key, n.nlri_hash
 %[3]s`
 
 // lsNodesOrder is the ordering LSNodes reports its answer in, appended at the
@@ -237,9 +250,9 @@ GROUP BY n.collector_id, n.router_ip, n.peer_ip, n.rib,
 // six columns for brevity would find the tie still broken here instead of
 // quietly restoring the defect this ordering was widened to fix.
 const lsNodesOrder = `
-ORDER BY sysname, n.router_ip, n.peer_ip, live_name, n.router_id,
+ORDER BY sysname, n.router_ip, n.peer_ip, n.peer_rd, live_name, n.router_id,
          n.rib, n.protocol, n.identifier, n.asn, n.bgpls_id, n.area,
-         n.node_key, n.collector_id`
+         n.node_key, n.nlri_hash, n.collector_id`
 
 // LSNodes reports the link-state nodes the fleet is advertising right now:
 // one row per (collector, router, peer, rib, node_key) whose current-session,
@@ -325,12 +338,12 @@ func scanLSNodes(rows driver.Rows) ([]LSNode, error) {
 		var n LSNode
 		var withdraw uint8
 		if err := rows.Scan(
-			&n.RouterSysName, &n.RouterIP, &n.PeerIP, &n.Collector, &n.RIB,
+			&n.RouterSysName, &n.RouterIP, &n.PeerIP, &n.PeerRD, &n.Collector, &n.RIB,
 			&n.Protocol, &n.Identifier, &n.ASN, &n.BGPLSID, &n.Area,
 			&n.RouterID, &n.NodeKey,
 			&n.RouterIDv4, &n.Name,
 			&n.SRGBBase, &n.SRGBSize, &n.SRLBBase, &n.SRLBSize,
-			&n.SRAlgorithms, &withdraw, &n.DumpState,
+			&n.SRAlgorithms, &withdraw, &n.DumpState, &n.nlriHash,
 		); err != nil {
 			return nil, fmt.Errorf("scan ls node: %w", err)
 		}
@@ -342,7 +355,7 @@ func scanLSNodes(rows driver.Rows) ([]LSNode, error) {
 }
 
 // LSNodesPage reports one page of one (router, peer)'s current link-state
-// nodes, keyset-ordered by lsNodesKey -- (rib, router_id, node_key), via
+// nodes, keyset-ordered by lsNodesKey -- (rib, peer_rd, router_id, node_key, nlri_hash), via
 // lsNodesPageOrder -- and pinned to one BMP session: this package's
 // link-state counterpart of RIBPageUnicast. It shares its validation with
 // ribPage through ribCursorScope and sessionStillCurrent (see both, in
@@ -408,7 +421,7 @@ func (q *Q) LSNodesPage(ctx context.Context, f LSNodeFilter) ([]LSNode, *RIBCurs
 		}
 	}
 
-	collector, sid, last, err := ribCursorScope(ctx, q, f.Cursor, f.Router, f.Peer, f.RIB)
+	collector, sid, last, err := ribCursorScope(ctx, q, f.Cursor, RIBScope{Router: f.Router, Peer: f.Peer, PeerRD: f.PeerRD, RIB: f.RIB})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -469,8 +482,9 @@ func (q *Q) LSNodesPage(ctx context.Context, f LSNodeFilter) ([]LSNode, *RIBCurs
 		SessionID: sid,
 		Router:    f.Router,
 		Peer:      f.Peer,
+		PeerRD:    f.PeerRD,
 		RIB:       f.RIB,
-		Last:      []any{last1.RIB, last1.RouterID, last1.NodeKey},
+		Last:      []any{last1.RIB, last1.PeerRD, last1.RouterID, last1.NodeKey, last1.nlriHash},
 	}, nil
 }
 
@@ -500,7 +514,10 @@ const lsPrefixCIDR = `concat(p.prefix, '/', toString(p.prefix_len))`
 type LSPrefix struct {
 	RouterSysName    string
 	RouterIP, PeerIP netip.Addr
-	Collector, RIB   string
+	// PeerRD is the routing instance the peer is in, as the route
+	// distinguisher BMP names it by, or "" for the global one.
+	PeerRD         string
+	Collector, RIB string
 
 	Protocol   uint8
 	Identifier uint64
@@ -519,12 +536,15 @@ type LSPrefix struct {
 
 	IsWithdraw bool
 	DumpState  string
+
+	// nlriHash is the row's nlri_hash, which only a walk's cursor needs.
+	nlriHash uint64
 }
 
 const lsPrefixesSQL = "WITH " + peerStateCTE + peerUpCTE + lsEorCTE + `
 SELECT
     argMax(p.router_sysname, (p.seq, p.stream_seq)) AS sysname,
-    p.router_ip, p.peer_ip, p.collector_id, p.rib,
+    p.router_ip, p.peer_ip, p.peer_rd, p.collector_id, p.rib,
     p.protocol, p.identifier, p.asn, p.bgpls_id, p.area, p.router_id, p.node_key,
     ` + lsPrefixCIDR + ` AS cidr,
     argMax(p.prefix_sid,        (p.seq, p.stream_seq)) AS live_prefix_sid,
@@ -533,7 +553,8 @@ SELECT
     argMax(p.prefix_metric,     (p.seq, p.stream_seq)) AS live_prefix_metric,
     argMax(p.ospf_route_type,   (p.seq, p.stream_seq)) AS live_ospf_route_type,
     argMax(p.is_withdraw,       (p.seq, p.stream_seq)) AS live_is_withdraw,
-    any(` + dumpStateExpr + `)                         AS dump_state
+    any(` + dumpStateExpr + `)                         AS dump_state,
+    p.nlri_hash
 FROM %[1]s.ls_prefixes_current p
 INNER JOIN cur
     ON p.collector_id = cur.collector_id
@@ -543,23 +564,28 @@ INNER JOIN peer_up
     ON p.collector_id = peer_up.collector_id
    AND p.router_ip    = peer_up.router_ip
    AND p.peer_ip      = peer_up.peer_ip
+   AND p.peer_rd      = peer_up.peer_rd
+   AND p.peer_session = peer_up.peer_session
    AND cur.sid        = peer_up.sid
 LEFT JOIN peer_state
     ON p.collector_id = peer_state.collector_id
    AND p.router_ip    = peer_state.router_ip
    AND p.peer_ip      = peer_state.peer_ip
+   AND p.peer_rd      = peer_state.peer_rd
    AND p.rib          = peer_state.rib
    AND cur.sid        = peer_state.sid
 LEFT JOIN eor
     ON eor.collector_id = p.collector_id
    AND eor.router_ip    = p.router_ip
    AND eor.peer_ip      = p.peer_ip
+   AND eor.peer_rd      = p.peer_rd
+   AND eor.peer_session = p.peer_session
    AND eor.rib          = p.rib
    AND eor.session_id   = cur.sid
 WHERE ` + servedGate + `%[2]s
-GROUP BY p.collector_id, p.router_ip, p.peer_ip, p.rib,
+GROUP BY p.collector_id, p.router_ip, p.peer_ip, p.peer_rd, p.rib,
          p.protocol, p.identifier, p.asn, p.bgpls_id, p.area, p.router_id,
-         p.node_key, p.prefix, p.prefix_len
+         p.node_key, p.prefix, p.prefix_len, p.nlri_hash
 %[3]s`
 
 // lsPrefixesOrder is lsNodesOrder's shape carried over to lsPrefixesSQL: a
@@ -582,9 +608,9 @@ GROUP BY p.collector_id, p.router_ip, p.peer_ip, p.rib,
 // broken here instead of quietly reopening the defect lsNodesOrder was
 // widened to fix.
 const lsPrefixesOrder = `
-ORDER BY sysname, p.router_ip, p.peer_ip, cidr, p.rib,
+ORDER BY sysname, p.router_ip, p.peer_ip, p.peer_rd, cidr, p.rib,
          p.protocol, p.identifier, p.asn, p.bgpls_id, p.area, p.router_id,
-         p.node_key, p.prefix, p.prefix_len, p.collector_id`
+         p.node_key, p.prefix, p.prefix_len, p.nlri_hash, p.collector_id`
 
 // LSPrefixes reports the link-state prefixes the fleet is originating right
 // now: one row per (collector, router, peer, rib, node_key, prefix,
@@ -656,11 +682,11 @@ func scanLSPrefixes(rows driver.Rows) ([]LSPrefix, error) {
 		var p LSPrefix
 		var withdraw, hasSID uint8
 		if err := rows.Scan(
-			&p.RouterSysName, &p.RouterIP, &p.PeerIP, &p.Collector, &p.RIB,
+			&p.RouterSysName, &p.RouterIP, &p.PeerIP, &p.PeerRD, &p.Collector, &p.RIB,
 			&p.Protocol, &p.Identifier, &p.ASN, &p.BGPLSID, &p.Area,
 			&p.RouterID, &p.NodeKey, &p.Prefix,
 			&p.PrefixSID, &p.PrefixSIDFlags, &hasSID,
-			&p.PrefixMetric, &p.OSPFRouteType, &withdraw, &p.DumpState,
+			&p.PrefixMetric, &p.OSPFRouteType, &withdraw, &p.DumpState, &p.nlriHash,
 		); err != nil {
 			return nil, fmt.Errorf("scan ls prefix: %w", err)
 		}
@@ -673,7 +699,7 @@ func scanLSPrefixes(rows driver.Rows) ([]LSPrefix, error) {
 }
 
 // LSPrefixesPage reports one page of one (router, peer)'s current link-state
-// prefixes, keyset-ordered by lsPrefixesKey -- (rib, cidr, node_key), via
+// prefixes, keyset-ordered by lsPrefixesKey -- (rib, peer_rd, cidr, node_key, nlri_hash), via
 // lsPrefixesPageOrder -- and pinned to one BMP session: this package's
 // prefix counterpart of LSNodesPage. It shares the same validation, through
 // ribCursorScope and sessionStillCurrent (see both, in rib.go), rather than
@@ -736,7 +762,7 @@ func (q *Q) LSPrefixesPage(ctx context.Context, f LSPrefixFilter) ([]LSPrefix, *
 		}
 	}
 
-	collector, sid, last, err := ribCursorScope(ctx, q, f.Cursor, f.Router, f.Peer, f.RIB)
+	collector, sid, last, err := ribCursorScope(ctx, q, f.Cursor, RIBScope{Router: f.Router, Peer: f.Peer, PeerRD: f.PeerRD, RIB: f.RIB})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -797,8 +823,9 @@ func (q *Q) LSPrefixesPage(ctx context.Context, f LSPrefixFilter) ([]LSPrefix, *
 		SessionID: sid,
 		Router:    f.Router,
 		Peer:      f.Peer,
+		PeerRD:    f.PeerRD,
 		RIB:       f.RIB,
-		Last:      []any{last1.RIB, last1.Prefix, last1.NodeKey},
+		Last:      []any{last1.RIB, last1.PeerRD, last1.Prefix, last1.NodeKey, last1.nlriHash},
 	}, nil
 }
 
@@ -913,11 +940,11 @@ func (q *Q) LSPrefixesPage(ctx context.Context, f LSPrefixFilter) ([]LSPrefix, *
 // SELECT from among rows that should have been one.
 const lsNodeLabelsCTE = `,
 ls_node_labels AS (
-    SELECT collector_id, router_ip, peer_ip, rib, session_id, node_key,
+    SELECT collector_id, router_ip, peer_ip, peer_rd, rib, session_id, node_key,
            argMax(name,         (seq, stream_seq)) AS nm,
            argMax(router_id_v4, (seq, stream_seq)) AS r4
     FROM %[1]s.ls_nodes_current
-    GROUP BY collector_id, router_ip, peer_ip, rib, session_id, node_key
+    GROUP BY collector_id, router_ip, peer_ip, peer_rd, rib, session_id, node_key
 ),
 ls_fleet_labels AS (
     SELECT node_key,
@@ -983,16 +1010,22 @@ const lsLabelSourceExpr = `multiIf(
 // ends cannot drift apart -- a field added for the local end and forgotten
 // for the remote one is not expressible.
 type LSEndpoint struct {
-	ASN         uint32
-	BGPLSID     uint32
-	Area        uint32
-	RouterID    string
-	NodeKey     uint64
-	IfAddr      string
+	ASN      uint32
+	BGPLSID  uint32
+	Area     uint32
+	RouterID string
+	NodeKey  uint64
+	IfAddr   string
+	// InterfaceID is the link id from the NLRI, or the one in the BGP-LS
+	// Attribute when the NLRI has none.
 	InterfaceID uint32
 
 	Label       string
 	LabelSource string
+
+	// nlriLinkID is the NLRI's own link id: part of the link's identity, and
+	// so of the page key, which the attribute's id is not.
+	nlriLinkID uint32
 }
 
 // LSLink is one row of LSLinks: one adjacency as ONE observer currently
@@ -1016,7 +1049,10 @@ type LSEndpoint struct {
 type LSLink struct {
 	RouterSysName    string
 	RouterIP, PeerIP netip.Addr
-	Collector, RIB   string
+	// PeerRD is the routing instance the peer is in, as the route
+	// distinguisher BMP names it by, or "" for the global one.
+	PeerRD         string
+	Collector, RIB string
 
 	Protocol   uint8
 	Identifier uint64
@@ -1031,6 +1067,9 @@ type LSLink struct {
 
 	IsWithdraw bool
 	DumpState  string
+
+	// nlriHash is the row's nlri_hash, which only a walk's cursor needs.
+	nlriHash uint64
 }
 
 // lsLinksSQL is lsNodesSQL's shape over ls_links_current -- the same
@@ -1082,7 +1121,7 @@ type LSLink struct {
 var lsLinksSQL = "WITH " + peerStateCTE + peerUpCTE + lsEorCTE + lsNodeLabelsCTE + `
 SELECT
     argMax(l.router_sysname, (l.seq, l.stream_seq)) AS sysname,
-    l.router_ip, l.peer_ip, l.collector_id, l.rib,
+    l.router_ip, l.peer_ip, l.peer_rd, l.collector_id, l.rib,
     l.protocol, l.identifier,
     l.local_asn, l.local_bgpls_id, l.local_area, l.local_router_id,
     l.local_node_key, l.local_ifaddr, l.link_local_id,
@@ -1098,7 +1137,10 @@ SELECT
     argMax(l.admin_group,   (l.seq, l.stream_seq)) AS live_admin_group,
     argMax(l.max_bandwidth, (l.seq, l.stream_seq)) AS live_max_bandwidth,
     argMax(l.is_withdraw,   (l.seq, l.stream_seq)) AS live_is_withdraw,
-    any(` + dumpStateExpr + `)                     AS dump_state
+    any(` + dumpStateExpr + `)                     AS dump_state,
+    argMax(l.attr_link_local_id,  (l.seq, l.stream_seq)) AS live_attr_local_id,
+    argMax(l.attr_link_remote_id, (l.seq, l.stream_seq)) AS live_attr_remote_id,
+    l.nlri_hash
 FROM %[1]s.ls_links_current l
 INNER JOIN cur
     ON l.collector_id = cur.collector_id
@@ -1108,23 +1150,29 @@ INNER JOIN peer_up
     ON l.collector_id = peer_up.collector_id
    AND l.router_ip    = peer_up.router_ip
    AND l.peer_ip      = peer_up.peer_ip
+   AND l.peer_rd      = peer_up.peer_rd
+   AND l.peer_session = peer_up.peer_session
    AND cur.sid        = peer_up.sid
 LEFT JOIN peer_state
     ON l.collector_id = peer_state.collector_id
    AND l.router_ip    = peer_state.router_ip
    AND l.peer_ip      = peer_state.peer_ip
+   AND l.peer_rd      = peer_state.peer_rd
    AND l.rib          = peer_state.rib
    AND cur.sid        = peer_state.sid
 LEFT JOIN eor
     ON eor.collector_id = l.collector_id
    AND eor.router_ip    = l.router_ip
    AND eor.peer_ip      = l.peer_ip
+   AND eor.peer_rd      = l.peer_rd
+   AND eor.peer_session = l.peer_session
    AND eor.rib          = l.rib
    AND eor.session_id   = cur.sid
 LEFT JOIN ls_node_labels AS lloc
     ON lloc.collector_id = l.collector_id
    AND lloc.router_ip    = l.router_ip
    AND lloc.peer_ip      = l.peer_ip
+   AND lloc.peer_rd      = l.peer_rd
    AND lloc.rib          = l.rib
    AND lloc.session_id   = cur.sid
    AND lloc.node_key     = l.local_node_key
@@ -1132,17 +1180,18 @@ LEFT JOIN ls_node_labels AS lrem
     ON lrem.collector_id = l.collector_id
    AND lrem.router_ip    = l.router_ip
    AND lrem.peer_ip      = l.peer_ip
+   AND lrem.peer_rd      = l.peer_rd
    AND lrem.rib          = l.rib
    AND lrem.session_id   = cur.sid
    AND lrem.node_key     = l.remote_node_key
 LEFT JOIN ls_fleet_labels AS floc ON floc.node_key = l.local_node_key
 LEFT JOIN ls_fleet_labels AS frem ON frem.node_key = l.remote_node_key
 WHERE ` + servedGate + `%[2]s
-GROUP BY l.collector_id, l.router_ip, l.peer_ip, l.rib, l.protocol, l.identifier,
+GROUP BY l.collector_id, l.router_ip, l.peer_ip, l.peer_rd, l.rib, l.protocol, l.identifier,
          l.local_asn, l.local_bgpls_id, l.local_area, l.local_router_id,
          l.local_node_key, l.local_ifaddr, l.link_local_id,
          l.remote_asn, l.remote_bgpls_id, l.remote_area, l.remote_router_id,
-         l.remote_node_key, l.remote_ifaddr, l.link_remote_id
+         l.remote_node_key, l.remote_ifaddr, l.link_remote_id, l.nlri_hash
 %[3]s`
 
 // lsLinksOrder is the ordering LSLinks reports its answer in, appended at
@@ -1188,13 +1237,13 @@ GROUP BY l.collector_id, l.router_ip, l.peer_ip, l.rib, l.protocol, l.identifier
 // close. collector_id ends it, as it ends every other ordering in this
 // package.
 const lsLinksOrder = `
-ORDER BY sysname, l.router_ip, l.peer_ip, local_label, remote_label,
+ORDER BY sysname, l.router_ip, l.peer_ip, l.peer_rd, local_label, remote_label,
          l.rib, l.protocol, l.identifier,
          l.local_asn, l.local_bgpls_id, l.local_area, l.local_router_id,
          l.local_node_key, l.local_ifaddr, l.link_local_id,
          l.remote_asn, l.remote_bgpls_id, l.remote_area, l.remote_router_id,
          l.remote_node_key, l.remote_ifaddr, l.link_remote_id,
-         l.collector_id`
+         l.nlri_hash, l.collector_id`
 
 // LSLinks reports the link-state adjacencies the fleet is advertising right
 // now: one row per (collector, router, peer, rib, link tuple) whose
@@ -1289,20 +1338,24 @@ func scanLSLinks(rows driver.Rows) ([]LSLink, error) {
 		var l LSLink
 		var withdraw uint8
 		if err := rows.Scan(
-			&l.RouterSysName, &l.RouterIP, &l.PeerIP, &l.Collector, &l.RIB,
+			&l.RouterSysName, &l.RouterIP, &l.PeerIP, &l.PeerRD, &l.Collector, &l.RIB,
 			&l.Protocol, &l.Identifier,
 			&l.Local.ASN, &l.Local.BGPLSID, &l.Local.Area, &l.Local.RouterID,
-			&l.Local.NodeKey, &l.Local.IfAddr, &l.Local.InterfaceID,
+			&l.Local.NodeKey, &l.Local.IfAddr, &l.Local.nlriLinkID,
 			&l.Local.Label, &l.Local.LabelSource,
 			&l.Remote.ASN, &l.Remote.BGPLSID, &l.Remote.Area, &l.Remote.RouterID,
-			&l.Remote.NodeKey, &l.Remote.IfAddr, &l.Remote.InterfaceID,
+			&l.Remote.NodeKey, &l.Remote.IfAddr, &l.Remote.nlriLinkID,
 			&l.Remote.Label, &l.Remote.LabelSource,
 			&l.AdjSIDs, &l.TEMetric, &l.IGPMetric, &l.AdminGroup,
 			&l.MaxBandwidth, &withdraw, &l.DumpState,
+			&l.Local.InterfaceID, &l.Remote.InterfaceID, &l.nlriHash,
 		); err != nil {
 			return nil, fmt.Errorf("scan ls link: %w", err)
 		}
 		l.IsWithdraw = withdraw == 1
+		for _, end := range []*LSEndpoint{&l.Local, &l.Remote} {
+			end.InterfaceID = cmp.Or(end.nlriLinkID, end.InterfaceID)
+		}
 		unmapAll(&l.RouterIP, &l.PeerIP)
 		out = append(out, l)
 	}
@@ -1310,9 +1363,9 @@ func scanLSLinks(rows driver.Rows) ([]LSLink, error) {
 }
 
 // LSLinksPage reports one page of one (router, peer)'s current link-state
-// links, keyset-ordered by lsLinksKey -- (rib, local_router_id,
+// links, keyset-ordered by lsLinksKey -- (rib, peer_rd, local_router_id,
 // local_node_key, remote_node_key, link_local_id, link_remote_id,
-// local_ifaddr, remote_ifaddr), via lsLinksPageOrder -- and pinned to one
+// local_ifaddr, remote_ifaddr, nlri_hash), via lsLinksPageOrder -- and pinned to one
 // BMP session: this package's link counterpart of LSNodesPage and
 // LSPrefixesPage. It shares the same validation, through ribCursorScope and
 // sessionStillCurrent (see both, in rib.go), rather than re-typing it -- see
@@ -1374,7 +1427,7 @@ func (q *Q) LSLinksPage(ctx context.Context, f LSLinkFilter) ([]LSLink, *RIBCurs
 		}
 	}
 
-	collector, sid, last, err := ribCursorScope(ctx, q, f.Cursor, f.Router, f.Peer, f.RIB)
+	collector, sid, last, err := ribCursorScope(ctx, q, f.Cursor, RIBScope{Router: f.Router, Peer: f.Peer, PeerRD: f.PeerRD, RIB: f.RIB})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1435,11 +1488,12 @@ func (q *Q) LSLinksPage(ctx context.Context, f LSLinkFilter) ([]LSLink, *RIBCurs
 		SessionID: sid,
 		Router:    f.Router,
 		Peer:      f.Peer,
+		PeerRD:    f.PeerRD,
 		RIB:       f.RIB,
 		Last: []any{
-			last1.RIB, last1.Local.RouterID, last1.Local.NodeKey, last1.Remote.NodeKey,
-			last1.Local.InterfaceID, last1.Remote.InterfaceID,
-			last1.Local.IfAddr, last1.Remote.IfAddr,
+			last1.RIB, last1.PeerRD, last1.Local.RouterID, last1.Local.NodeKey, last1.Remote.NodeKey,
+			last1.Local.nlriLinkID, last1.Remote.nlriLinkID,
+			last1.Local.IfAddr, last1.Remote.IfAddr, last1.nlriHash,
 		},
 	}, nil
 }

@@ -127,7 +127,9 @@ import (
 // it accepts. A change to the payload's shape bumps it, and every cursor a
 // client is holding becomes a 400 that says so -- which is the right
 // outcome, since the alternative is decoding an old document as a new one.
-const cursorVersion = 1
+//
+// Version 2 added the peer's routing instance, to the scope and to the key.
+const cursorVersion = 2
 
 // errBadCursor is the sentinel every decodeCursor failure wraps, so that
 // cmd/vantage-api can answer api/openapi.yaml's "a tampered cursor is a
@@ -163,6 +165,7 @@ type wireCursor struct {
 	S    string   `json:"s"`
 	Rtr  string   `json:"rtr"`
 	Peer string   `json:"peer"`
+	PRD  string   `json:"prd"`
 	RIB  string   `json:"rib"`
 	K    []string `json:"k"`
 }
@@ -181,6 +184,7 @@ func encodeCursor(c query.RIBCursor) string {
 		S:    strconv.FormatUint(c.SessionID, 10),
 		Rtr:  c.Router.Unmap().String(),
 		Peer: c.Peer.Unmap().String(),
+		PRD:  c.PeerRD,
 		RIB:  c.RIB,
 		// Non-nil so an empty key renders as [] rather than null. Both
 		// decode to the same thing here, but a cursor a human is squinting
@@ -296,6 +300,7 @@ func decodeCursorFields(s string) (query.RIBCursor, error) {
 		// comparison, which is a != on the Addr and so on its form.
 		Router: router.Unmap(),
 		Peer:   peer.Unmap(),
+		PeerRD: w.PRD,
 		RIB:    w.RIB,
 		Last:   last,
 	}, nil

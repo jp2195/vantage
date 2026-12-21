@@ -219,61 +219,64 @@ import (
 // regardless of what %[2]s renders to.
 const peersSQL = "WITH " + peerStateCTE + peerUpCTE + `,
 dump_families AS (
-    SELECT collector_id, router_ip, peer_ip, rib, session_id, fam,
+    SELECT collector_id, router_ip, peer_ip, peer_rd, rib, session_id, peer_session, fam,
            max(is_marker) AS marked
     FROM (
-        SELECT collector_id, router_ip, peer_ip, rib, session_id,
+        SELECT collector_id, router_ip, peer_ip, peer_rd, rib, session_id, peer_session,
                CAST(family AS String) AS fam, 1 AS is_marker
         FROM (SELECT * FROM %[1]s.eor_current WHERE family != 'ls') eor_no_ls
         %[2]s
         UNION ALL
-        SELECT collector_id, router_ip, peer_ip, rib, session_id,
+        SELECT collector_id, router_ip, peer_ip, peer_rd, rib, session_id, peer_session,
                CAST(family AS String) AS fam, 0 AS is_marker
         FROM %[1]s.route_unicast_current
         %[2]s
         UNION ALL
-        SELECT collector_id, router_ip, peer_ip, rib, session_id,
+        SELECT collector_id, router_ip, peer_ip, peer_rd, rib, session_id, peer_session,
                CAST(family AS String) AS fam, 0 AS is_marker
         FROM %[1]s.route_vpn_current
         %[2]s
         UNION ALL
-        SELECT collector_id, router_ip, peer_ip, rib, session_id,
+        SELECT collector_id, router_ip, peer_ip, peer_rd, rib, session_id, peer_session,
                'evpn' AS fam, 0 AS is_marker
         FROM %[1]s.route_evpn_current
         %[2]s
     )
-    GROUP BY collector_id, router_ip, peer_ip, rib, session_id, fam
+    GROUP BY collector_id, router_ip, peer_ip, peer_rd, rib, session_id, peer_session, fam
 ),
 dump_map AS (
-    SELECT collector_id, router_ip, peer_ip, rib, session_id,
+    SELECT collector_id, router_ip, peer_ip, peer_rd, rib, session_id, peer_session,
            mapFromArrays(
                groupArray(fam),
                groupArray(if(marked = 1, 'complete', 'dumping'))
            ) AS states
     FROM dump_families
-    GROUP BY collector_id, router_ip, peer_ip, rib, session_id
+    GROUP BY collector_id, router_ip, peer_ip, peer_rd, rib, session_id, peer_session
 ),
 route_counts AS (
-    SELECT r.collector_id, r.router_ip, r.peer_ip, r.rib, r.session_id,
+    SELECT r.collector_id, r.router_ip, r.peer_ip, r.peer_rd, r.rib, r.session_id, r.peer_session,
            uniqExact((r.prefix, r.path_id)) AS n
     FROM %[1]s.route_unicast_current r
     INNER JOIN (
-        SELECT collector_id, router_ip, peer_ip, rib, session_id, prefix, path_id,
+        SELECT collector_id, router_ip, peer_ip, peer_rd, rib, session_id, peer_session, prefix, path_id,
                argMax(is_withdraw, (seq, stream_seq)) AS live_is_withdraw
         FROM %[1]s.route_unicast_current
         %[2]s
-        GROUP BY collector_id, router_ip, peer_ip, rib, session_id, prefix, path_id
+        GROUP BY collector_id, router_ip, peer_ip, peer_rd, rib, session_id, peer_session, prefix, path_id
     ) rs
         ON rs.collector_id = r.collector_id AND rs.router_ip = r.router_ip
        AND rs.peer_ip = r.peer_ip
+       AND rs.peer_rd = r.peer_rd
        AND rs.rib = r.rib AND rs.session_id = r.session_id
+       AND rs.peer_session = r.peer_session
        AND rs.prefix = r.prefix AND rs.path_id = r.path_id
     WHERE rs.live_is_withdraw = 0%[3]s
-    GROUP BY r.collector_id, r.router_ip, r.peer_ip, r.rib, r.session_id
+    GROUP BY r.collector_id, r.router_ip, r.peer_ip, r.peer_rd, r.rib, r.session_id, r.peer_session
 )
 SELECT
     peer_state.router_ip    AS router_ip,
     peer_state.peer_ip      AS peer_ip,
+    peer_state.peer_rd      AS peer_rd,
     peer_state.collector_id AS collector_id,
     peer_state.rib          AS rib,
     peer_state.sid          AS session_id,
@@ -293,22 +296,27 @@ INNER JOIN peer_up
     ON peer_up.collector_id = peer_state.collector_id
    AND peer_up.router_ip = peer_state.router_ip
    AND peer_up.peer_ip   = peer_state.peer_ip
+   AND peer_up.peer_rd   = peer_state.peer_rd
    AND peer_up.sid       = peer_state.sid
 LEFT JOIN dump_map
     ON dump_map.collector_id = peer_state.collector_id
    AND dump_map.router_ip = peer_state.router_ip
    AND dump_map.peer_ip = peer_state.peer_ip
+   AND dump_map.peer_rd = peer_state.peer_rd
    AND dump_map.rib = peer_state.rib
    AND dump_map.session_id = peer_state.sid
+   AND dump_map.peer_session = peer_up.peer_session
 LEFT JOIN route_counts
     ON route_counts.collector_id = peer_state.collector_id
    AND route_counts.router_ip = peer_state.router_ip
    AND route_counts.peer_ip = peer_state.peer_ip
+   AND route_counts.peer_rd = peer_state.peer_rd
    AND route_counts.rib = peer_state.rib
    AND route_counts.session_id = peer_state.sid
+   AND route_counts.peer_session = peer_up.peer_session
    AND ` + servedGate + `
 %[4]s
-ORDER BY peer_state.router_ip, peer_state.peer_ip, peer_state.rib,
+ORDER BY peer_state.router_ip, peer_state.peer_ip, peer_state.peer_rd, peer_state.rib,
          peer_state.collector_id`
 
 // peersStatement renders peersSQL for one PeerFilter and returns it with the
@@ -447,7 +455,7 @@ func (q *Q) Peers(ctx context.Context, f PeerFilter) ([]Peer, error) {
 		var upSince time.Time
 		var upSeen uint8
 		if err := rows.Scan(
-			&p.RouterIP, &p.PeerIP, &p.Collector, &p.RIB, &p.SessionID,
+			&p.RouterIP, &p.PeerIP, &p.PeerRD, &p.Collector, &p.RIB, &p.SessionID,
 			&p.State, &p.ASN, &p.DumpStates, &routes,
 			&p.HoldTime, &holdSeen, &p.MPFamilies, &p.AddPathFamilies, &p.SysDescr,
 			&upSince, &upSeen,

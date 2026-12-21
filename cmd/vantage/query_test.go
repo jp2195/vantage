@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http/httptest"
@@ -246,7 +248,7 @@ func insertDualHomedFixture(t *testing.T, ctx context.Context, conn driver.Conn)
 	if err != nil {
 		t.Fatalf("prepare peer_events: %v", err)
 	}
-	uni, err := conn.PrepareBatch(ctx, "INSERT INTO "+testDB+".route_unicast")
+	uni, err := chtest.PrepareFixture(ctx, conn, testDB, "route_unicast")
 	if err != nil {
 		t.Fatalf("prepare route_unicast: %v", err)
 	}
@@ -489,7 +491,7 @@ func insertCLIFixture(t *testing.T, ctx context.Context, conn driver.Conn) {
 		t.Fatalf("send peer_events (view-lost): %v", err)
 	}
 
-	uni, err := conn.PrepareBatch(ctx, "INSERT INTO "+testDB+".route_unicast")
+	uni, err := chtest.PrepareFixture(ctx, conn, testDB, "route_unicast")
 	if err != nil {
 		t.Fatalf("prepare route_unicast: %v", err)
 	}
@@ -771,7 +773,7 @@ func insertCLILSFixture(t *testing.T, ctx context.Context, conn driver.Conn) {
 		t.Fatalf("send peer_events: %v", err)
 	}
 
-	nodes, err := conn.PrepareBatch(ctx, "INSERT INTO "+testDB+".ls_nodes")
+	nodes, err := chtest.PrepareFixture(ctx, conn, testDB, "ls_nodes")
 	if err != nil {
 		t.Fatalf("prepare ls_nodes: %v", err)
 	}
@@ -807,7 +809,7 @@ func insertCLILSFixture(t *testing.T, ctx context.Context, conn driver.Conn) {
 		t.Fatalf("send ls_nodes: %v", err)
 	}
 
-	links, err := conn.PrepareBatch(ctx, "INSERT INTO "+testDB+".ls_links")
+	links, err := chtest.PrepareFixture(ctx, conn, testDB, "ls_links")
 	if err != nil {
 		t.Fatalf("prepare ls_links: %v", err)
 	}
@@ -843,7 +845,7 @@ func insertCLILSFixture(t *testing.T, ctx context.Context, conn driver.Conn) {
 		t.Fatalf("send ls_links: %v", err)
 	}
 
-	pfx, err := conn.PrepareBatch(ctx, "INSERT INTO "+testDB+".ls_prefixes")
+	pfx, err := chtest.PrepareFixture(ctx, conn, testDB, "ls_prefixes")
 	if err != nil {
 		t.Fatalf("prepare ls_prefixes: %v", err)
 	}
@@ -1054,7 +1056,17 @@ func TestBothSourcesAgreeOnLinkStateLinks(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !reflect.DeepEqual(a, b) {
+			// The NLRI's own link ids are in the struct too, unexported: only a
+			// page cursor needs them, and the API does not send them.
+			direct, err := json.Marshal(a)
+			if err != nil {
+				t.Fatal(err)
+			}
+			viaAPI, err := json.Marshal(b)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(direct, viaAPI) {
 				t.Errorf("sources disagree:\n\tdirect: %+v\n\tapi:    %+v", a, b)
 			}
 		})

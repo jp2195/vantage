@@ -11,6 +11,8 @@ import (
 
 	"github.com/jp2195/vantage/bgp"
 	"github.com/jp2195/vantage/subjects"
+
+	"github.com/jp2195/vantage/chtest"
 )
 
 // fixtureRouterIP is the router insertFlappedPeerFixture writes its three
@@ -182,7 +184,7 @@ type routeUnicastFixture struct {
 // the other half of this pair.
 func insertRouteUnicastEvent(t *testing.T, ctx context.Context, q *Q, f routeUnicastFixture) {
 	t.Helper()
-	b, err := q.conn.PrepareBatch(ctx, "INSERT INTO "+q.db+".route_unicast")
+	b, err := chtest.PrepareFixture(ctx, q.conn, q.db, "route_unicast")
 	if err != nil {
 		t.Fatalf("prepare route_unicast insert: %v", err)
 	}
@@ -226,7 +228,7 @@ type eorFixture struct {
 // would say nothing those fixtures are about.
 func insertEorEvent(t *testing.T, ctx context.Context, q *Q, f eorFixture) {
 	t.Helper()
-	b, err := q.conn.PrepareBatch(ctx, "INSERT INTO "+q.db+".eor_events")
+	b, err := chtest.PrepareFixture(ctx, q.conn, q.db, "eor_events")
 	if err != nil {
 		t.Fatalf("prepare eor_events insert: %v", err)
 	}
@@ -629,7 +631,7 @@ type routeVPNFixture struct {
 // the same way insertRouteUnicastEvent pins route_unicast's equivalents.
 func insertRouteVPNEvent(t *testing.T, ctx context.Context, q *Q, f routeVPNFixture) {
 	t.Helper()
-	b, err := q.conn.PrepareBatch(ctx, "INSERT INTO "+q.db+".route_vpn")
+	b, err := chtest.PrepareFixture(ctx, q.conn, q.db, "route_vpn")
 	if err != nil {
 		t.Fatalf("prepare route_vpn insert: %v", err)
 	}
@@ -1258,7 +1260,7 @@ type routeEVPNFixture struct {
 // the same way the other two helpers pin their tables' equivalents.
 func insertRouteEVPNEvent(t *testing.T, ctx context.Context, q *Q, f routeEVPNFixture) {
 	t.Helper()
-	b, err := q.conn.PrepareBatch(ctx, "INSERT INTO "+q.db+".route_evpn")
+	b, err := chtest.PrepareFixture(ctx, q.conn, q.db, "route_evpn")
 	if err != nil {
 		t.Fatalf("prepare route_evpn insert: %v", err)
 	}
@@ -1782,7 +1784,7 @@ const (
 	evpnFixtureRDType2    = "65090:2"  // one type-2 MAC/IP route.
 	evpnFixtureRDType3    = "65090:3"  // one type-3 IMET route.
 	evpnFixtureRDType5    = "65090:5"  // one type-5 IP-prefix route.
-	evpnFixtureRDESI      = "65090:7"  // two routes differing ONLY in esi.
+	evpnFixtureRDESI      = "65090:7"  // a type-1 and a type-2 route, each sent with two ESIs.
 	evpnFixtureRDWithdraw = "65090:9"  // one live route beside one withdrawn.
 	evpnFixtureRDDownPeer = "65090:11" // one route from an up peer, one from a down one.
 	evpnFixtureRDDone     = "65090:13" // one route whose family's dump is complete.
@@ -2007,15 +2009,21 @@ func insertEVPNRouteFixture(t *testing.T, ctx context.Context, q *Q) {
 
 	// rd 65090:7 -- two routes differing ONLY in esi, with different next
 	// hops so a caller can tell them apart in the answer.
-	for i, e := range []struct{ esi, nextHop string }{
-		{evpnFixtureESIZero, "10.9.90.71"},
-		{evpnFixtureESIOther, "10.9.90.72"},
+	for i, e := range []struct {
+		routeType    uint8
+		mac          string
+		esi, nextHop string
+	}{
+		{1, "", evpnFixtureESIZero, "10.9.90.71"},
+		{1, "", evpnFixtureESIOther, "10.9.90.72"},
+		{2, evpnFixtureType2MAC, evpnFixtureESIZero, "10.9.90.73"},
+		{2, evpnFixtureType2MAC, evpnFixtureESIOther, "10.9.90.74"},
 	} {
 		insertRouteEVPNEvent(t, ctx, q, up(routeEVPNFixture{
-			RouteType: 2, RD: evpnFixtureRDESI,
-			MAC: evpnFixtureType2MAC, ESI: e.esi, EthernetTag: 10,
+			RouteType: e.routeType, RD: evpnFixtureRDESI,
+			MAC: e.mac, ESI: e.esi, EthernetTag: 10,
 			Labels: []uint32{10070}, NextHop: e.nextHop,
-			StreamSeq: uint64(13 + i),
+			Seq: uint64(100 + i), StreamSeq: uint64(1300 + i),
 		}))
 	}
 
@@ -2865,16 +2873,16 @@ const (
 	ribFixturePrefixLast    = "100.64.200.0/24"
 )
 
-// ribFixtureUnicastKeys is that answer, written out as (rib, prefix, path_id)
-// triples in no particular order -- the walk tests compare SETS, never
+// ribFixtureUnicastKeys is that answer, written out as (rib, peer_rd, prefix,
+// path_id) tuples in no particular order -- the walk tests compare SETS, never
 // sequences, so that a test cannot pass merely because it happened to index the
 // same rows the query happened to return.
 var ribFixtureUnicastKeys = [][]any{
-	{ribFixtureRIB, ribFixtureAddPathPrefix, uint32(0)},
-	{ribFixtureRIB, ribFixtureAddPathPrefix, uint32(3)},
-	{ribFixtureRIB, ribFixturePrefixTwo, uint32(0)},
-	{ribFixtureRIB, ribFixturePrefixThree, uint32(0)},
-	{ribFixtureRIB, ribFixturePrefixLast, uint32(0)},
+	{ribFixtureRIB, "", ribFixtureAddPathPrefix, uint32(0)},
+	{ribFixtureRIB, "", ribFixtureAddPathPrefix, uint32(3)},
+	{ribFixtureRIB, "", ribFixturePrefixTwo, uint32(0)},
+	{ribFixtureRIB, "", ribFixturePrefixThree, uint32(0)},
+	{ribFixtureRIB, "", ribFixturePrefixLast, uint32(0)},
 }
 
 // ribFixtureUnicastKeysEveryRIB is what the SAME walk must return with rib
@@ -2890,8 +2898,8 @@ var ribFixtureUnicastKeys = [][]any{
 // over this fixture can fail that way, which is why the walk tests run one.
 var ribFixtureUnicastKeysEveryRIB = append(
 	append([][]any{}, ribFixtureUnicastKeys...),
-	[]any{ribFixtureOtherRIB, ribFixturePrefixTwo, uint32(0)},
-	[]any{ribFixtureOtherRIB, ribFixtureOtherRIBPrefix, uint32(0)},
+	[]any{ribFixtureOtherRIB, "", ribFixturePrefixTwo, uint32(0)},
+	[]any{ribFixtureOtherRIB, "", ribFixtureOtherRIBPrefix, uint32(0)},
 )
 
 // The prefixes that are in route_unicast under this router but must NOT reach
@@ -3112,11 +3120,11 @@ const (
 // one (rd, prefix) pair appears under two path-ids. A walk keyed on prefix
 // alone ties three of these five together.
 var ribFixtureVPNKeys = [][]any{
-	{ribFixtureRIB, ribVPNRDNone, "100.66.5.0/24", uint32(0)},
-	{ribFixtureRIB, ribVPNRDOne, "100.66.1.0/24", uint32(0)},
-	{ribFixtureRIB, ribVPNRDOne, "100.66.1.0/24", uint32(7)},
-	{ribFixtureRIB, ribVPNRDTwo, "100.66.9.0/24", uint32(0)},
-	{ribFixtureRIB, ribVPNRDTwo, "100.66.1.0/24", uint32(0)},
+	{ribFixtureRIB, "", ribVPNRDNone, "100.66.5.0/24", uint32(0)},
+	{ribFixtureRIB, "", ribVPNRDOne, "100.66.1.0/24", uint32(0)},
+	{ribFixtureRIB, "", ribVPNRDOne, "100.66.1.0/24", uint32(7)},
+	{ribFixtureRIB, "", ribVPNRDTwo, "100.66.9.0/24", uint32(0)},
+	{ribFixtureRIB, "", ribVPNRDTwo, "100.66.1.0/24", uint32(0)},
 }
 
 // ribFixtureVPNKeysEveryRIB is the same walk with rib unset. Its in_post copy
@@ -3124,8 +3132,8 @@ var ribFixtureVPNKeys = [][]any{
 // fixture's cross-rib pair -- see ribFixtureUnicastKeysEveryRIB.
 var ribFixtureVPNKeysEveryRIB = append(
 	append([][]any{}, ribFixtureVPNKeys...),
-	[]any{ribFixtureOtherRIB, ribVPNRDOne, "100.66.1.0/24", uint32(0)},
-	[]any{ribFixtureOtherRIB, ribVPNRDOne, ribVPNOtherRIBPrefix, uint32(0)},
+	[]any{ribFixtureOtherRIB, "", ribVPNRDOne, "100.66.1.0/24", uint32(0)},
+	[]any{ribFixtureOtherRIB, "", ribVPNRDOne, ribVPNOtherRIBPrefix, uint32(0)},
 )
 
 const (
@@ -3162,7 +3170,7 @@ func insertRIBVPNFixture(t *testing.T, ctx context.Context, q *Q) {
 	for _, k := range ribFixtureVPNKeys {
 		// k[0] is the rib the key leads with; the fixture writes them all
 		// under ribFixtureRIB and adds the cross-rib rows below by hand.
-		rd, prefix, pathID := k[1].(string), k[2].(string), k[3].(uint32)
+		rd, prefix, pathID := k[2].(string), k[3].(string), k[4].(uint32)
 		family := "vpn4"
 		if rd == ribVPNRDNone {
 			family = "lu4"
@@ -3195,24 +3203,26 @@ const (
 )
 
 // ribFixtureEVPNKeys is the answer an EVPN walk must return, as the full NLRI
-// tuple (route_type, rd, prefix, mac, ip, ethernet_tag, esi, path_id).
+// tuple (route_type, rd, prefix, mac, ip, ethernet_tag, esi, path_id, nlri_hash)
+// after the rib and the peer's instance.
 //
 // Consecutive entries differ in exactly one component wherever that is
-// possible: rows 1 and 2 only in ip, rows 2 and 3 only in esi, rows 4 and 5 in
+// possible: rows 1 and 2 only in ip, rows 3 and 4 only in esi, rows 5 and 6 in
 // route_type and everything a type-5 route carries that a type-3 does not.
 // Shorten the key by any one column and two of these collapse into a tie.
 var ribFixtureEVPNKeys = [][]any{
-	{ribFixtureRIB, uint8(2), ribEVPNRDOne, "", ribEVPNMac, "", uint32(0), "", uint32(0)},
-	{ribFixtureRIB, uint8(2), ribEVPNRDOne, "", ribEVPNMac, ribEVPNIP, uint32(0), "", uint32(0)},
-	{ribFixtureRIB, uint8(2), ribEVPNRDOne, "", ribEVPNMac, ribEVPNIP, uint32(0), ribEVPNESI, uint32(0)},
-	{ribFixtureRIB, uint8(3), ribEVPNRDOne, "", "", "", uint32(100), "", uint32(0)},
-	{ribFixtureRIB, uint8(5), ribEVPNRDTwo, "100.66.95.0/24", "", "", uint32(0), "", uint32(2)},
+	{ribFixtureRIB, "", uint8(2), ribEVPNRDOne, "", ribEVPNMac, "", uint32(0), "", uint32(0), uint64(0)},
+	{ribFixtureRIB, "", uint8(2), ribEVPNRDOne, "", ribEVPNMac, ribEVPNIP, uint32(0), "", uint32(0), uint64(0)},
+	{ribFixtureRIB, "", uint8(1), ribEVPNRDOne, "", "", "", uint32(0), "", uint32(0), uint64(0)},
+	{ribFixtureRIB, "", uint8(1), ribEVPNRDOne, "", "", "", uint32(0), ribEVPNESI, uint32(0), uint64(0)},
+	{ribFixtureRIB, "", uint8(3), ribEVPNRDOne, "", "", "", uint32(100), "", uint32(0), uint64(0)},
+	{ribFixtureRIB, "", uint8(5), ribEVPNRDTwo, "100.66.95.0/24", "", "", uint32(0), "", uint32(2), uint64(0)},
 }
 
 // ribFixtureEVPNKeysEveryRIB is the same walk with rib unset. Its in_post row
 // is a byte-for-byte copy of the first NLRI under a different rib -- route_evpn's
 // counterpart to the unicast fixture's cross-rib pair, and the only way an
-// eight-column key can still be one column short.
+// nine-column NLRI key can still be one column short.
 var ribFixtureEVPNKeysEveryRIB = append(
 	append([][]any{}, ribFixtureEVPNKeys...),
 	append([]any{ribFixtureOtherRIB}, ribFixtureEVPNKeys[0][1:]...),
@@ -3240,9 +3250,9 @@ func insertRIBEVPNFixture(t *testing.T, ctx context.Context, q *Q) {
 		insertRouteEVPNEvent(t, ctx, q, routeEVPNFixture{
 			RouterIP: ribEVPNRouterIP, RouterSysname: ribEVPNSysname,
 			PeerIP: ribEVPNPeerIP, RIB: rib,
-			RouteType: key[1].(uint8), RD: key[2].(string), Prefix: key[3].(string),
-			MAC: key[4].(string), IP: key[5].(string),
-			EthernetTag: key[6].(uint32), ESI: key[7].(string), PathID: key[8].(uint32),
+			RouteType: key[2].(uint8), RD: key[3].(string), Prefix: key[4].(string),
+			MAC: key[5].(string), IP: key[6].(string),
+			EthernetTag: key[7].(uint32), ESI: key[8].(string), PathID: key[9].(uint32),
 			NextHop: "10.9.40.1",
 			PeerASN: 65000, PeerBGPID: ribEVPNPeerIP,
 			SessionID: ribEVPNSession, Seq: seq, StreamSeq: stream,
@@ -3254,7 +3264,7 @@ func insertRIBEVPNFixture(t *testing.T, ctx context.Context, q *Q) {
 		route(ribFixtureRIB, k, 0, 1)
 	}
 	// Announced then withdrawn, under the walked peer and rib.
-	withdrawn := []any{ribFixtureRIB, uint8(2), ribEVPNRDOne, "", ribEVPNWithdrawnMac, "", uint32(0), "", uint32(0)}
+	withdrawn := []any{ribFixtureRIB, "", uint8(2), ribEVPNRDOne, "", ribEVPNWithdrawnMac, "", uint32(0), "", uint32(0), uint64(0)}
 	route(ribFixtureRIB, withdrawn, 0, 1)
 	route(ribFixtureRIB, withdrawn, 1, 2)
 	// A key the answer already has, under a rib the walk did not ask for.
@@ -3964,7 +3974,7 @@ func insertLSNodeFixture(t *testing.T, ctx context.Context, q *Q) {
 		t.Fatalf("send peer_events: %v", err)
 	}
 
-	nodes, err := q.conn.PrepareBatch(ctx, "INSERT INTO "+q.db+".ls_nodes")
+	nodes, err := chtest.PrepareFixture(ctx, q.conn, q.db, "ls_nodes")
 	if err != nil {
 		t.Fatalf("prepare ls_nodes: %v", err)
 	}
@@ -4084,7 +4094,7 @@ func insertLSPageFixture(t *testing.T, ctx context.Context, q *Q) (router, peer 
 		{lsFixProtocol, "0a0000f3"},
 	}
 
-	nodes, err := q.conn.PrepareBatch(ctx, "INSERT INTO "+q.db+".ls_nodes")
+	nodes, err := chtest.PrepareFixture(ctx, q.conn, q.db, "ls_nodes")
 	if err != nil {
 		t.Fatalf("prepare ls_nodes: %v", err)
 	}
@@ -4178,7 +4188,7 @@ func insertLSPrefixPageFixture(t *testing.T, ctx context.Context, q *Q) (router,
 		{"0a0000c1", "10.90.23.0", 24},
 	}
 
-	pfx, err := q.conn.PrepareBatch(ctx, "INSERT INTO "+q.db+".ls_prefixes")
+	pfx, err := chtest.PrepareFixture(ctx, q.conn, q.db, "ls_prefixes")
 	if err != nil {
 		t.Fatalf("prepare ls_prefixes: %v", err)
 	}
@@ -4253,7 +4263,7 @@ func insertLSDumpStateFixture(t *testing.T, ctx context.Context, q *Q) {
 		t.Fatalf("send peer_events: %v", err)
 	}
 
-	nodes, err := q.conn.PrepareBatch(ctx, "INSERT INTO "+q.db+".ls_nodes")
+	nodes, err := chtest.PrepareFixture(ctx, q.conn, q.db, "ls_nodes")
 	if err != nil {
 		t.Fatalf("prepare ls_nodes: %v", err)
 	}
@@ -4274,7 +4284,7 @@ func insertLSDumpStateFixture(t *testing.T, ctx context.Context, q *Q) {
 		t.Fatalf("send ls_nodes: %v", err)
 	}
 
-	events, err := q.conn.PrepareBatch(ctx, "INSERT INTO "+q.db+".ls_events")
+	events, err := chtest.PrepareFixture(ctx, q.conn, q.db, "ls_events")
 	if err != nil {
 		t.Fatalf("prepare ls_events: %v", err)
 	}
@@ -4349,7 +4359,7 @@ func insertLSPrefixFixture(t *testing.T, ctx context.Context, q *Q) {
 	insertLSNodeFixture(t, ctx, q)
 	ts := time.Date(2026, 8, 1, 12, 0, 0, 0, time.UTC)
 
-	pfx, err := q.conn.PrepareBatch(ctx, "INSERT INTO "+q.db+".ls_prefixes")
+	pfx, err := chtest.PrepareFixture(ctx, q.conn, q.db, "ls_prefixes")
 	if err != nil {
 		t.Fatalf("prepare ls_prefixes: %v", err)
 	}
@@ -4550,7 +4560,7 @@ func insertLSLinkFixture(t *testing.T, ctx context.Context, q *Q) {
 	insertLSNodeFixture(t, ctx, q)
 	ts := time.Date(2026, 8, 1, 12, 0, 0, 0, time.UTC)
 
-	nodes, err := q.conn.PrepareBatch(ctx, "INSERT INTO "+q.db+".ls_nodes")
+	nodes, err := chtest.PrepareFixture(ctx, q.conn, q.db, "ls_nodes")
 	if err != nil {
 		t.Fatalf("prepare ls_nodes: %v", err)
 	}
@@ -4613,7 +4623,7 @@ func insertLSLinkFixture(t *testing.T, ctx context.Context, q *Q) {
 		t.Fatalf("send ls_nodes: %v", err)
 	}
 
-	links, err := q.conn.PrepareBatch(ctx, "INSERT INTO "+q.db+".ls_links")
+	links, err := chtest.PrepareFixture(ctx, q.conn, q.db, "ls_links")
 	if err != nil {
 		t.Fatalf("prepare ls_links: %v", err)
 	}
@@ -4754,7 +4764,7 @@ func insertLSFleetLabelRetentionFixture(t *testing.T, ctx context.Context, q *Q)
 		t.Fatalf("send peer_events: %v", err)
 	}
 
-	links, err := q.conn.PrepareBatch(ctx, "INSERT INTO "+q.db+".ls_links")
+	links, err := chtest.PrepareFixture(ctx, q.conn, q.db, "ls_links")
 	if err != nil {
 		t.Fatalf("prepare ls_links: %v", err)
 	}
@@ -4781,7 +4791,7 @@ func insertLSFleetLabelRetentionFixture(t *testing.T, ctx context.Context, q *Q)
 		t.Fatalf("send ls_links: %v", err)
 	}
 
-	nodes, err := q.conn.PrepareBatch(ctx, "INSERT INTO "+q.db+".ls_nodes")
+	nodes, err := chtest.PrepareFixture(ctx, q.conn, q.db, "ls_nodes")
 	if err != nil {
 		t.Fatalf("prepare ls_nodes: %v", err)
 	}
@@ -4907,7 +4917,7 @@ func insertLSLinkPageFixture(t *testing.T, ctx context.Context, q *Q) (router, p
 		{"0a0000b3", "0a0000c3", "10.2.4.1", "10.2.4.2", 7, 8},
 	}
 
-	links, err := q.conn.PrepareBatch(ctx, "INSERT INTO "+q.db+".ls_links")
+	links, err := chtest.PrepareFixture(ctx, q.conn, q.db, "ls_links")
 	if err != nil {
 		t.Fatalf("prepare ls_links: %v", err)
 	}
@@ -5092,12 +5102,12 @@ const ribParityStrangerPeer = "10.0.2.13"
 // rows. TestRIBPageUnicastTwoPhaseMatchesOneStatement compares against the
 // contents, not only len(), so a wrong order here fails it.
 var ribParityUnicastKeys = [][]any{
-	{ribParityRIB, ribParityAddPathPrefix, uint32(0)},
-	{ribParityRIB, ribParityAddPathPrefix, uint32(5)},
-	{ribParityRIB, ribParityPrefixTwo, uint32(0)},
-	{ribParityRIB, ribParityPrefixThree, uint32(0)},
-	{ribParityRIB, ribParityPrefixStraggler, uint32(0)},
-	{ribParityOtherRIB, ribParityOtherRIBPrefix, uint32(0)},
+	{ribParityRIB, "", ribParityAddPathPrefix, uint32(0)},
+	{ribParityRIB, "", ribParityAddPathPrefix, uint32(5)},
+	{ribParityRIB, "", ribParityPrefixTwo, uint32(0)},
+	{ribParityRIB, "", ribParityPrefixThree, uint32(0)},
+	{ribParityRIB, "", ribParityPrefixStraggler, uint32(0)},
+	{ribParityOtherRIB, "", ribParityOtherRIBPrefix, uint32(0)},
 }
 
 func insertRIBParityFixture(t *testing.T, ctx context.Context, q *Q) {
@@ -5208,7 +5218,7 @@ type statsEventFixture struct {
 // hold nothing another fixture wrote.
 func insertStatsEvent(t *testing.T, ctx context.Context, q *Q, f statsEventFixture) {
 	t.Helper()
-	b, err := q.conn.PrepareBatch(ctx, "INSERT INTO "+q.db+".stats_events")
+	b, err := chtest.PrepareFixture(ctx, q.conn, q.db, "stats_events")
 	if err != nil {
 		t.Fatalf("prepare stats_events insert: %v", err)
 	}

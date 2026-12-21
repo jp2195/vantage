@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { peerLabel } from '@/lib/peerId'
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useRememberedScope } from '@/lib/rememberedScope'
@@ -167,7 +168,7 @@ const eyebrow = computed<string[]>(() => {
   const s = scope.value
   if (!s) return ['choose a router and peer']
   const first = walk.rows.value[0]
-  return [first?.router_sysname || s.router, s.peer]
+  return [first?.router_sysname || s.router, peerLabel(s.peer)]
 })
 
 /** Counts the answer actually carried -- see ScreenHeader's own note on why

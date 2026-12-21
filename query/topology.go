@@ -225,6 +225,8 @@ latest AS (
         ON r.collector_id = peer_up.collector_id
        AND r.router_ip    = peer_up.router_ip
        AND r.peer_ip      = peer_up.peer_ip
+       AND r.peer_rd      = peer_up.peer_rd
+       AND r.peer_session = peer_up.peer_session
        AND cur.sid        = peer_up.sid
     WHERE ` + servedGate + `%[4]s
     GROUP BY %[3]s
@@ -248,13 +250,13 @@ latest AS (
 // character for character is what lets one test compare them.
 var (
 	vpnRoutesKey = []string{
-		"r.collector_id", "r.router_ip", "r.peer_ip", "r.rib", "r.family",
+		"r.collector_id", "r.router_ip", "r.peer_ip", "r.rib", "r.peer_rd", "r.family",
 		"r.rd", "r.prefix", "r.path_id",
 	}
 	evpnRoutesKey = []string{
-		"r.collector_id", "r.router_ip", "r.peer_ip", "r.rib",
+		"r.collector_id", "r.router_ip", "r.peer_ip", "r.rib", "r.peer_rd",
 		"r.route_type", "r.rd", "r.prefix", "r.mac", "r.ip", "r.ethernet_tag",
-		"r.esi", "r.path_id",
+		evpnKeyESI, "r.path_id", "r.nlri_hash",
 	}
 )
 

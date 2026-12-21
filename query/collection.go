@@ -142,9 +142,9 @@ type RouterDumpCount struct {
 // column for column, against those statements' own GROUP BY text, so a column
 // added to a route key and forgotten here fails rather than drifts.
 const (
-	unicastRouteIdentity = "collector_id, router_ip, peer_ip, rib, family, prefix, path_id"
-	vpnRouteIdentity     = "collector_id, router_ip, peer_ip, rib, family, rd, prefix, path_id"
-	evpnRouteIdentity    = "collector_id, router_ip, peer_ip, rib, route_type, rd, prefix, mac, ip, ethernet_tag, esi, path_id"
+	unicastRouteIdentity = "collector_id, router_ip, peer_ip, rib, peer_rd, family, prefix, path_id"
+	vpnRouteIdentity     = "collector_id, router_ip, peer_ip, rib, peer_rd, family, rd, prefix, path_id"
+	evpnRouteIdentity    = "collector_id, router_ip, peer_ip, rib, peer_rd, route_type, rd, prefix, mac, ip, ethernet_tag, if(route_type IN (1, 4), esi, ''), path_id, nlri_hash"
 )
 
 // locRIBRouteKeyWithinPeer is unicastRouteIdentity with the three columns that
@@ -750,9 +750,12 @@ func (q *Q) SessionCounts(ctx context.Context, f CollectionFilter) (rows []Route
 // fabricated.
 type PeerLocRIB struct {
 	RouterIP, PeerIP netip.Addr
-	Reported         uint64
-	Archived         uint64
-	HasStat          bool
+	// PeerRD is the routing instance the peer is in, as the route
+	// distinguisher BMP names it by, or "" for the global one.
+	PeerRD   string
+	Reported uint64
+	Archived uint64
+	HasStat  bool
 }
 
 // locRIBComparisonSQL is LocRIBComparison's whole statement.
@@ -916,11 +919,12 @@ reported AS (
     SELECT
         router_ip,
         peer_ip,
+        peer_rd,
         argMax(counters[8], (ts_collector, stream_seq)) AS reported,
         toUInt8(1) AS has_stat
     FROM %[1]s.stats_events
     %[2]s
-    GROUP BY router_ip, peer_ip
+    GROUP BY router_ip, peer_ip, peer_rd
 ),
 locrib_cur AS (
     SELECT collector_id, router_ip, max(sid) AS sid
@@ -935,24 +939,25 @@ locrib_cur AS (
     GROUP BY collector_id, router_ip
 ),
 archived AS (
-    SELECT router_ip, peer_ip, uniqExact((%[6]s)) AS archived
+    SELECT router_ip, peer_ip, peer_rd, uniqExact((%[6]s)) AS archived
     FROM (
-        SELECT router_ip, peer_ip, %[6]s
+        SELECT router_ip, peer_ip, peer_rd, %[6]s
         FROM %[1]s.route_unicast_current
         %[3]s
         GROUP BY %[4]s
         HAVING argMax(is_withdraw, (seq, stream_seq)) = 0
     )
-    GROUP BY router_ip, peer_ip
+    GROUP BY router_ip, peer_ip, peer_rd
 ),
 peers AS (
-    SELECT router_ip, peer_ip FROM reported
+    SELECT router_ip, peer_ip, peer_rd FROM reported
     UNION DISTINCT
-    SELECT router_ip, peer_ip FROM archived
+    SELECT router_ip, peer_ip, peer_rd FROM archived
 )
 SELECT
     peers.router_ip                AS router_ip,
     peers.peer_ip                  AS peer_ip,
+    peers.peer_rd                  AS peer_rd,
     coalesce(reported.reported, 0) AS reported,
     coalesce(archived.archived, 0) AS archived,
     coalesce(reported.has_stat, 0) AS has_stat,
@@ -960,9 +965,11 @@ SELECT
 FROM peers
 LEFT JOIN reported
     ON reported.router_ip = peers.router_ip AND reported.peer_ip = peers.peer_ip
+    AND reported.peer_rd = peers.peer_rd
 LEFT JOIN archived
     ON archived.router_ip = peers.router_ip AND archived.peer_ip = peers.peer_ip
-ORDER BY coalesce(archived.archived, 0) DESC, peers.router_ip, peers.peer_ip
+    AND archived.peer_rd = peers.peer_rd
+ORDER BY coalesce(archived.archived, 0) DESC, peers.router_ip, peers.peer_ip, peers.peer_rd
 LIMIT %[5]d`
 
 // LocRIBComparison reports, per (router, peer), what the router's newest BMP
@@ -1068,7 +1075,7 @@ func (q *Q) LocRIBComparison(ctx context.Context, f CollectionFilter) (rows []Pe
 	for res.Next() {
 		var r PeerLocRIB
 		var hasStat uint8
-		if err := res.Scan(&r.RouterIP, &r.PeerIP,
+		if err := res.Scan(&r.RouterIP, &r.PeerIP, &r.PeerRD,
 			&r.Reported, &r.Archived, &hasStat, &total); err != nil {
 			return nil, 0, fmt.Errorf("scan loc-rib comparison: %w", err)
 		}

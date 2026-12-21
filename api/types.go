@@ -451,6 +451,7 @@ func NewWireRouter(r query.Router) WireRouter {
 type WirePeer struct {
 	RouterIP   string            `json:"router_ip"`
 	PeerIP     string            `json:"peer_ip"`
+	PeerRD     string            `json:"peer_rd"`
 	Collector  string            `json:"collector"`
 	RIB        string            `json:"rib"`
 	ASN        uint32            `json:"asn"`
@@ -500,6 +501,7 @@ func NewWirePeer(p query.Peer) WirePeer {
 	return WirePeer{
 		RouterIP:   addrText(p.RouterIP),
 		PeerIP:     addrText(p.PeerIP),
+		PeerRD:     p.PeerRD,
 		Collector:  p.Collector,
 		RIB:        p.RIB,
 		ASN:        p.ASN,
@@ -587,6 +589,7 @@ type WireRouteCommon struct {
 	RouterSysName    string   `json:"router_sysname"`
 	RouterIP         string   `json:"router_ip"`
 	PeerIP           string   `json:"peer_ip"`
+	PeerRD           string   `json:"peer_rd"`
 	Collector        string   `json:"collector"`
 	RIB              string   `json:"rib"`
 	PathID           uint32   `json:"path_id"`
@@ -614,6 +617,7 @@ func NewWireUnicastRoute(r query.Route) WireUnicastRoute {
 		RouterSysName:    r.RouterSysName,
 		RouterIP:         addrText(r.RouterIP),
 		PeerIP:           addrText(r.PeerIP),
+		PeerRD:           r.PeerRD,
 		Collector:        r.Collector,
 		RIB:              r.RIB,
 		PathID:           r.PathID,
@@ -649,6 +653,7 @@ func NewWireVPNRoute(r query.VPNRoute) WireVPNRoute {
 		RouterSysName:    r.RouterSysName,
 		RouterIP:         addrText(r.RouterIP),
 		PeerIP:           addrText(r.PeerIP),
+		PeerRD:           r.PeerRD,
 		Collector:        r.Collector,
 		RIB:              r.RIB,
 		PathID:           r.PathID,
@@ -697,6 +702,7 @@ func NewWireEVPNRoute(r query.EVPNRoute) WireEVPNRoute {
 		RouterSysName:    r.RouterSysName,
 		RouterIP:         addrText(r.RouterIP),
 		PeerIP:           addrText(r.PeerIP),
+		PeerRD:           r.PeerRD,
 		Collector:        r.Collector,
 		RIB:              r.RIB,
 		PathID:           r.PathID,
@@ -931,6 +937,7 @@ type WireHistoryEvent struct {
 	SessionID   string    `json:"session_id"`
 	RouterIP    string    `json:"router_ip"`
 	PeerIP      string    `json:"peer_ip"`
+	PeerRD      string    `json:"peer_rd"`
 	Collector   string    `json:"collector"`
 	RIB         string    `json:"rib"`
 	Family      string    `json:"family"`
@@ -949,6 +956,7 @@ func NewWireHistoryEvent(e query.HistoryEvent) WireHistoryEvent {
 		SessionID:   u64(e.SessionID),
 		RouterIP:    addrText(e.RouterIP),
 		PeerIP:      addrText(e.PeerIP),
+		PeerRD:      e.PeerRD,
 		Collector:   e.Collector,
 		RIB:         e.RIB,
 		Family:      e.Family,
@@ -1014,6 +1022,7 @@ type WirePeerEvent struct {
 	RouterIP      string    `json:"router_ip"`
 	RouterSysname string    `json:"router_sysname"`
 	PeerIP        string    `json:"peer_ip"`
+	PeerRD        string    `json:"peer_rd"`
 	PeerASN       uint32    `json:"peer_asn"`
 	Collector     string    `json:"collector"`
 	RIB           string    `json:"rib"`
@@ -1035,6 +1044,7 @@ func NewWirePeerEvent(e query.PeerEvent) WirePeerEvent {
 		RouterIP:      addrText(e.RouterIP),
 		RouterSysname: e.RouterSysname,
 		PeerIP:        addrText(e.PeerIP),
+		PeerRD:        e.PeerRD,
 		PeerASN:       e.PeerASN,
 		Collector:     e.Collector,
 		RIB:           e.RIB,
@@ -1054,6 +1064,7 @@ type WireLSCommon struct {
 	RouterSysName string `json:"router_sysname"`
 	RouterIP      string `json:"router_ip"`
 	PeerIP        string `json:"peer_ip"`
+	PeerRD        string `json:"peer_rd"`
 	Collector     string `json:"collector"`
 	RIB           string `json:"rib"`
 
@@ -1075,7 +1086,7 @@ type WireLSCommon struct {
 }
 
 func newWireLSCommon(
-	sysname string, routerIP, peerIP netip.Addr, collector, rib string,
+	sysname string, routerIP, peerIP netip.Addr, peerRD, collector, rib string,
 	protocol uint8, identifier uint64, asn, bgplsID, area uint32,
 	routerID string, nodeKey uint64, isWithdraw bool, dumpState string,
 ) WireLSCommon {
@@ -1083,6 +1094,7 @@ func newWireLSCommon(
 		RouterSysName: sysname,
 		RouterIP:      addrText(routerIP),
 		PeerIP:        addrText(peerIP),
+		PeerRD:        peerRD,
 		Collector:     collector,
 		RIB:           rib,
 		Protocol:      protocol,
@@ -1117,7 +1129,7 @@ type WireLSNode struct {
 func NewWireLSNode(n query.LSNode) WireLSNode {
 	return WireLSNode{
 		WireLSCommon: newWireLSCommon(
-			n.RouterSysName, n.RouterIP, n.PeerIP, n.Collector, n.RIB,
+			n.RouterSysName, n.RouterIP, n.PeerIP, n.PeerRD, n.Collector, n.RIB,
 			n.Protocol, n.Identifier, n.ASN, n.BGPLSID, n.Area,
 			n.RouterID, n.NodeKey, n.IsWithdraw, n.DumpState,
 		),
@@ -1177,6 +1189,7 @@ type WireLSLink struct {
 	RouterSysName string `json:"router_sysname"`
 	RouterIP      string `json:"router_ip"`
 	PeerIP        string `json:"peer_ip"`
+	PeerRD        string `json:"peer_rd"`
 	Collector     string `json:"collector"`
 	RIB           string `json:"rib"`
 
@@ -1202,6 +1215,7 @@ func NewWireLSLink(l query.LSLink) WireLSLink {
 		RouterSysName: l.RouterSysName,
 		RouterIP:      addrText(l.RouterIP),
 		PeerIP:        addrText(l.PeerIP),
+		PeerRD:        l.PeerRD,
 		Collector:     l.Collector,
 		RIB:           l.RIB,
 		Protocol:      l.Protocol,
@@ -1233,7 +1247,7 @@ type WireLSPrefix struct {
 func NewWireLSPrefix(p query.LSPrefix) WireLSPrefix {
 	return WireLSPrefix{
 		WireLSCommon: newWireLSCommon(
-			p.RouterSysName, p.RouterIP, p.PeerIP, p.Collector, p.RIB,
+			p.RouterSysName, p.RouterIP, p.PeerIP, p.PeerRD, p.Collector, p.RIB,
 			p.Protocol, p.Identifier, p.ASN, p.BGPLSID, p.Area,
 			p.RouterID, p.NodeKey, p.IsWithdraw, p.DumpState,
 		),
@@ -1322,6 +1336,7 @@ type WirePeerChurn struct {
 	RouterIP      string `json:"router_ip"`
 	RouterSysname string `json:"router_sysname"`
 	PeerIP        string `json:"peer_ip"`
+	PeerRD        string `json:"peer_rd"`
 	PeerASN       uint32 `json:"peer_asn"`
 	Readvertise   uint64 `json:"readvertise"`
 	Withdraw      uint64 `json:"withdraw"`
@@ -1392,6 +1407,7 @@ func NewWirePeerChurn(
 		RouterIP:      addrText(p.RouterIP),
 		RouterSysname: p.RouterSysname,
 		PeerIP:        addrText(p.PeerIP),
+		PeerRD:        p.PeerRD,
 		PeerASN:       p.PeerASN,
 		Readvertise:   p.Readvertise,
 		Withdraw:      p.Withdraw,
@@ -1487,6 +1503,7 @@ type WireSessionTotals struct {
 type WirePeerLocRIB struct {
 	RouterIP string `json:"router_ip"`
 	PeerIP   string `json:"peer_ip"`
+	PeerRD   string `json:"peer_rd"`
 	Reported uint64 `json:"reported"`
 	Archived uint64 `json:"archived"`
 	HasStat  bool   `json:"has_stat"`
@@ -1496,6 +1513,7 @@ func NewWirePeerLocRIB(r query.PeerLocRIB) WirePeerLocRIB {
 	return WirePeerLocRIB{
 		RouterIP: addrText(r.RouterIP),
 		PeerIP:   addrText(r.PeerIP),
+		PeerRD:   r.PeerRD,
 		Reported: r.Reported,
 		Archived: r.Archived,
 		HasStat:  r.HasStat,

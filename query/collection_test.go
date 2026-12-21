@@ -1312,7 +1312,7 @@ func TestDumpCountsIdentitiesMatchTheRIBStatements(t *testing.T) {
 		{"route_evpn", evpnRouteIdentity, evpnRoutesSQL},
 	} {
 		want := ribKeyColumns(t, tc.stmt)
-		got := strings.Split(strings.ReplaceAll(tc.identity, " ", ""), ",")
+		got := splitColumns(tc.identity)
 		if fmt.Sprint(got) != fmt.Sprint(want) {
 			t.Errorf("%s identity drifted from the statement that owns its route key:\n"+
 				"  collection.go GROUP BY partition: %v\n"+
@@ -1621,6 +1621,27 @@ func TestSessionCountsCountsSessionsNotEvents(t *testing.T) {
 	}
 }
 
+// splitColumns splits a column list at the commas outside parentheses.
+func splitColumns(list string) []string {
+	var out []string
+	depth, start := 0, 0
+	for i, c := range list {
+		switch {
+		case c == '(':
+			depth++
+		case c == ')':
+			depth--
+		case c == ',' && depth == 0:
+			out = append(out, strings.TrimSpace(list[start:i]))
+			start = i + 1
+		}
+	}
+	if last := strings.TrimSpace(list[start:]); last != "" {
+		out = append(out, last)
+	}
+	return out
+}
+
 // ribKeyColumns extracts the route-key columns from one route statement's
 // GROUP BY: the `r.`-qualified column names between GROUP BY and the HAVING
 // that follows it.
@@ -1635,9 +1656,8 @@ func ribKeyColumns(t *testing.T, stmt string) []string {
 		rest = rest[:j]
 	}
 	var out []string
-	for _, f := range strings.Split(rest, ",") {
-		f = strings.TrimSpace(f)
-		f = strings.TrimPrefix(f, "r.")
+	for _, f := range splitColumns(rest) {
+		f = strings.ReplaceAll(f, "r.", "")
 		if f == "" {
 			t.Fatalf("empty column in GROUP BY:\n%s", rest)
 		}
@@ -2706,16 +2726,16 @@ func TestLocRIBComparisonFallsBackToTheNewestLocRIBSession(t *testing.T) {
 
 // TestLocRIBRouteKeyWithinPeerMatchesTheUnicastIdentity pins the derived key
 // to the one it is derived from. locRIBRouteKeyWithinPeer is unicastRouteIdentity
-// minus the three columns constant inside a (router, peer) group, and nothing
+// minus the columns constant inside a (router, peer, instance) group, and nothing
 // enforces that but this: a column added to the unicast route key and not here
 // would leave the Loc-RIB comparison deduping on a key that no longer
 // distinguishes two routes, silently undercounting instead of overcounting.
 func TestLocRIBRouteKeyWithinPeerMatchesTheUnicastIdentity(t *testing.T) {
 	want := "collector_id, router_ip, peer_ip, " + locRIBRouteKeyWithinPeer
-	if unicastRouteIdentity != want {
+	if strings.Replace(unicastRouteIdentity, "peer_rd, ", "", 1) != want {
 		t.Errorf("unicastRouteIdentity = %q, but locRIBRouteKeyWithinPeer implies %q.\n"+
 			"These must stay in step: locRIBRouteKeyWithinPeer is the unicast route "+
-			"key with collector_id, router_ip and peer_ip removed, and it is what "+
+			"key with collector_id, router_ip, peer_ip and peer_rd removed, and it is what "+
 			"LocRIBComparison's archived side deduplicates on",
 			unicastRouteIdentity, want)
 	}

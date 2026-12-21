@@ -35,7 +35,7 @@ import (
 // TestSchemaAndItsHighestMigrationDeclareTheSameVersion fail if this
 // constant moves without the migration beside it, so neither half can
 // happen quietly.
-const ExpectedSchemaVersion = 2
+const ExpectedSchemaVersion = 3
 
 type ClickHouse struct {
 	conn driver.Conn
@@ -246,6 +246,7 @@ func (c *ClickHouse) insertUnicast(ctx context.Context, rows []UnicastRow) error
 			r.Family, r.Prefix, r.PathID, r.IsWithdraw,
 			r.Origin, r.ASPath, r.NextHop, r.MED, r.LocalPref,
 			r.Communities, r.ExtCommunities, r.RouteTargets, r.LargeCommunities,
+			r.PeerRD, r.PeerSession,
 		); err != nil {
 			return fmt.Errorf("clickhouse: append route_unicast: %w", err)
 		}
@@ -258,7 +259,7 @@ func (c *ClickHouse) insertUnicast(ctx context.Context, rows []UnicastRow) error
 // per column added (rib, then route_targets), each time silently, because
 // nothing in Go's type system connects the two. When adding a column, change
 // the DDL, the row struct, the translation and this call in one commit, and
-// check the count: route_unicast has 26 columns (it had 27 until end_of_rib
+// check the count: route_unicast has 28 columns (it had 27 until end_of_rib
 // moved to eor_events).
 
 func (c *ClickHouse) insertVpn(ctx context.Context, rows []VpnRow) error {
@@ -277,6 +278,7 @@ func (c *ClickHouse) insertVpn(ctx context.Context, rows []VpnRow) error {
 			r.Family, r.Prefix, r.PathID, r.IsWithdraw, r.RD, r.Labels,
 			r.Origin, r.ASPath, r.NextHop, r.MED, r.LocalPref,
 			r.Communities, r.ExtCommunities, r.RouteTargets, r.LargeCommunities,
+			r.PeerRD, r.PeerSession,
 		); err != nil {
 			return fmt.Errorf("clickhouse: append route_vpn: %w", err)
 		}
@@ -284,7 +286,7 @@ func (c *ClickHouse) insertVpn(ctx context.Context, rows []VpnRow) error {
 	return b.Send()
 }
 
-// route_vpn has 28 columns; see the note above insertUnicast.
+// route_vpn has 30 columns; see the note above insertUnicast.
 
 func (c *ClickHouse) insertEvpn(ctx context.Context, rows []EvpnRow) error {
 	if len(rows) == 0 {
@@ -303,6 +305,7 @@ func (c *ClickHouse) insertEvpn(ctx context.Context, rows []EvpnRow) error {
 			r.ESI, r.Labels, r.PathID, r.IsWithdraw,
 			r.Origin, r.ASPath, r.NextHop, r.MED, r.LocalPref,
 			r.Communities, r.ExtCommunities, r.RouteTargets, r.LargeCommunities,
+			r.PeerRD, r.PeerSession, r.NLRIHash,
 		); err != nil {
 			return fmt.Errorf("clickhouse: append route_evpn: %w", err)
 		}
@@ -310,7 +313,7 @@ func (c *ClickHouse) insertEvpn(ctx context.Context, rows []EvpnRow) error {
 	return b.Send()
 }
 
-// route_evpn has 33 columns; see the note above insertUnicast.
+// route_evpn has 36 columns; see the note above insertUnicast.
 
 func (c *ClickHouse) insertEor(ctx context.Context, rows []EorRow) error {
 	if len(rows) == 0 {
@@ -326,6 +329,7 @@ func (c *ClickHouse) insertEor(ctx context.Context, rows []EorRow) error {
 			r.PeerBGPID, r.SessionID, r.Seq, r.TsRouter, r.TsCollector,
 			r.ParseFlags, r.StreamSeq,
 			r.Family,
+			r.PeerRD, r.PeerSession,
 		); err != nil {
 			return fmt.Errorf("clickhouse: append eor_events: %w", err)
 		}
@@ -333,7 +337,7 @@ func (c *ClickHouse) insertEor(ctx context.Context, rows []EorRow) error {
 	return b.Send()
 }
 
-// eor_events has 14 columns: the 13 envelope columns plus family. See the
+// eor_events has 16 columns: the 15 envelope columns plus family. See the
 // note above insertUnicast.
 
 func (c *ClickHouse) insertLs(ctx context.Context, rows []LsRow) error {
@@ -350,6 +354,7 @@ func (c *ClickHouse) insertLs(ctx context.Context, rows []LsRow) error {
 			r.PeerBGPID, r.SessionID, r.Seq, r.TsRouter, r.TsCollector,
 			r.ParseFlags, r.StreamSeq,
 			r.Family, r.RawReach, r.RawUnreach, r.EndOfRIB,
+			r.PeerRD, r.PeerSession,
 		); err != nil {
 			return fmt.Errorf("clickhouse: append ls_events: %w", err)
 		}
@@ -357,7 +362,7 @@ func (c *ClickHouse) insertLs(ctx context.Context, rows []LsRow) error {
 	return b.Send()
 }
 
-// ls_events has 17 columns (end_of_rib is one of them); see the note above
+// ls_events has 19 columns (end_of_rib is one of them); see the note above
 // insertUnicast.
 
 func (c *ClickHouse) insertLsNodes(ctx context.Context, rows []LsNodeRow) error {
@@ -376,6 +381,7 @@ func (c *ClickHouse) insertLsNodes(ctx context.Context, rows []LsNodeRow) error 
 			r.Protocol, r.Identifier, r.ASN, r.BgplsID, r.Area, r.RouterID, r.RouterIDv4,
 			r.IsWithdraw, r.Name, r.SrgbBase, r.SrgbSize, r.SrlbBase, r.SrlbSize,
 			r.SrAlgorithms, r.UnknownTLVs,
+			r.PeerRD, r.PeerSession, r.NLRIHash,
 		); err != nil {
 			return fmt.Errorf("clickhouse: append ls_nodes: %w", err)
 		}
@@ -383,10 +389,10 @@ func (c *ClickHouse) insertLsNodes(ctx context.Context, rows []LsNodeRow) error 
 	return b.Send()
 }
 
-// ls_nodes has 28 non-MATERIALIZED columns (router_id_v4 among them):
-// 13 envelope + 15 own (protocol, identifier, asn, bgpls_id, area, router_id,
+// ls_nodes has 31 non-MATERIALIZED columns (router_id_v4 among them):
+// 15 envelope + 16 own (protocol, identifier, asn, bgpls_id, area, router_id,
 // router_id_v4, is_withdraw, name, srgb_base, srgb_size, srlb_base,
-// srlb_size, sr_algorithms, unknown_tlvs). node_key is MATERIALIZED by
+// srlb_size, sr_algorithms, unknown_tlvs, nlri_hash). node_key is MATERIALIZED by
 // ClickHouse from (protocol, identifier, asn, bgpls_id, area, router_id) and
 // must NOT appear in this Append list -- see the note above insertUnicast
 // for what an argument-count mismatch does here.
@@ -410,6 +416,7 @@ func (c *ClickHouse) insertLsLinks(ctx context.Context, rows []LsLinkRow) error 
 			r.LocalIfAddr, r.RemoteIfAddr, r.LinkLocalID, r.LinkRemoteID,
 			r.IsWithdraw, r.AdjSIDs, r.AdjSIDFlags, r.AdjSIDWeights,
 			r.TEMetric, r.IGPMetric, r.AdminGroup, r.MaxBandwidth, r.UnknownTLVs,
+			r.PeerRD, r.PeerSession, r.NLRIHash, r.AttrLinkLocalID, r.AttrLinkRemoteID,
 		); err != nil {
 			return fmt.Errorf("clickhouse: append ls_links: %w", err)
 		}
@@ -417,12 +424,13 @@ func (c *ClickHouse) insertLsLinks(ctx context.Context, rows []LsLinkRow) error 
 	return b.Send()
 }
 
-// ls_links has 36 non-MATERIALIZED columns: 13 envelope + 23 own (protocol,
+// ls_links has 41 non-MATERIALIZED columns: 15 envelope + 26 own (protocol,
 // identifier, local_asn, local_bgpls_id, local_area, local_router_id,
 // remote_asn, remote_bgpls_id, remote_area, remote_router_id, local_ifaddr,
 // remote_ifaddr, link_local_id, link_remote_id, is_withdraw, adj_sids,
 // adj_sid_flags, adj_sid_weights, te_metric, igp_metric, admin_group,
-// max_bandwidth, unknown_tlvs). local_node_key and remote_node_key are
+// max_bandwidth, unknown_tlvs, nlri_hash, attr_link_local_id,
+// attr_link_remote_id). local_node_key and remote_node_key are
 // MATERIALIZED and must NOT appear in this Append list -- see the note above
 // insertUnicast.
 
@@ -443,6 +451,7 @@ func (c *ClickHouse) insertLsPrefixes(ctx context.Context, rows []LsPrefixRow) e
 			r.Prefix, r.PrefixLen,
 			r.IsWithdraw, r.PrefixSID, r.PrefixSIDFlags, r.HasPrefixSID,
 			r.PrefixMetric, r.PrefixAttrFlags, r.OSPFRouteType, r.UnknownTLVs,
+			r.PeerRD, r.PeerSession, r.NLRIHash,
 		); err != nil {
 			return fmt.Errorf("clickhouse: append ls_prefixes: %w", err)
 		}
@@ -450,10 +459,10 @@ func (c *ClickHouse) insertLsPrefixes(ctx context.Context, rows []LsPrefixRow) e
 	return b.Send()
 }
 
-// ls_prefixes has 29 non-MATERIALIZED columns: 13 envelope + 16 own
+// ls_prefixes has 32 non-MATERIALIZED columns: 15 envelope + 17 own
 // (protocol, identifier, asn, bgpls_id, area, router_id, prefix, prefix_len,
 // is_withdraw, prefix_sid, prefix_sid_flags, has_prefix_sid, prefix_metric,
-// prefix_attr_flags, ospf_route_type, unknown_tlvs). node_key is MATERIALIZED
+// prefix_attr_flags, ospf_route_type, unknown_tlvs, nlri_hash). node_key is MATERIALIZED
 // from (protocol, identifier, asn, bgpls_id, area, router_id) -- the same
 // expression ls_nodes uses, which is what lets a prefix join to its node --
 // and must NOT appear in this Append list; see the note above insertUnicast
@@ -476,6 +485,7 @@ func (c *ClickHouse) insertPeer(ctx context.Context, rows []PeerRow) error {
 			r.CapFourByteAS,
 			r.HoldTime, r.HoldTimeSeen, r.MPFamilies, r.AddPathFamilies,
 			r.SysDescr,
+			r.PeerRD, r.PeerSession,
 		); err != nil {
 			return fmt.Errorf("clickhouse: append peer_events: %w", err)
 		}
@@ -483,7 +493,7 @@ func (c *ClickHouse) insertPeer(ctx context.Context, rows []PeerRow) error {
 	return b.Send()
 }
 
-// peer_events has 24 columns: 13 envelope + 11 own (kind, local_ip,
+// peer_events has 26 columns: 15 envelope + 11 own (kind, local_ip,
 // local_port, remote_port, down_reason, cap_four_byte_as, hold_time,
 // hold_time_seen, mp_families, addpath_families, sys_descr). The last five
 // were the most recent additions; see the note above insertUnicast for what an
@@ -505,6 +515,7 @@ func (c *ClickHouse) insertStats(ctx context.Context, rows []StatsRow) error {
 			r.PeerBGPID, r.SessionID, r.Seq, r.TsRouter, r.TsCollector,
 			r.ParseFlags, r.StreamSeq,
 			r.Counters,
+			r.PeerRD, r.PeerSession,
 		); err != nil {
 			return fmt.Errorf("clickhouse: append stats_events: %w", err)
 		}
@@ -512,7 +523,7 @@ func (c *ClickHouse) insertStats(ctx context.Context, rows []StatsRow) error {
 	return b.Send()
 }
 
-// stats_events has 14 columns; see the note above insertUnicast.
+// stats_events has 16 columns; see the note above insertUnicast.
 
 // insertBeats names its columns, unlike every inserter above. collector_beats'
 // fourth column, inserted_at, must take its DEFAULT -- the ClickHouse clock at

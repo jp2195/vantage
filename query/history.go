@@ -96,14 +96,17 @@ type HistoryEvent struct {
 	SessionID   uint64
 	RouterIP    netip.Addr
 	PeerIP      netip.Addr
-	Collector   string
-	RIB         string
-	Family      string
-	Prefix      string
-	PathID      uint32
-	Action      string
-	NextHop     netip.Addr
-	ASPath      []uint32
+	// PeerRD is the routing instance the peer is in, as the route
+	// distinguisher BMP names it by, or "" for the global one.
+	PeerRD    string
+	Collector string
+	RIB       string
+	Family    string
+	Prefix    string
+	PathID    uint32
+	Action    string
+	NextHop   netip.Addr
+	ASPath    []uint32
 }
 
 // HistoryFilter is the narrowing RouteHistory accepts: api/openapi.yaml's own
@@ -165,6 +168,8 @@ type HistoryFilter struct {
 	// reported, and narrow nothing about which SESSION. See RouteHistory.
 	Router netip.Addr
 	Peer   netip.Addr
+	// PeerRD narrows Peer to one routing instance; see RIBScope.PeerRD.
+	PeerRD string
 	RIB    string
 }
 
@@ -190,6 +195,7 @@ func (hf HistoryFilter) predicates() *filters {
 	f.since("r.ts_collector", hf.Since)
 	f.eqAddr("r.router_ip", hf.Router)
 	f.eqAddr("r.peer_ip", hf.Peer)
+	f.eqPeerRD("r.peer_rd", hf.PeerRD)
 	f.eqNonEmpty("r.rib", hf.RIB)
 	return &f
 }
@@ -296,7 +302,7 @@ func (hf HistoryFilter) check() error {
 const historySQL = `
 SELECT DISTINCT
     r.ts_collector, r.ts_router, r.seq, r.session_id,
-    r.router_ip, r.peer_ip, r.collector_id,
+    r.router_ip, r.peer_ip, r.peer_rd, r.collector_id,
     r.rib, r.family, r.prefix, r.path_id, r.is_withdraw,
     r.next_hop, r.as_path, r.stream_seq
 FROM %[1]s.route_unicast r
@@ -394,7 +400,7 @@ func (q *Q) RouteHistory(ctx context.Context, f HistoryFilter) ([]HistoryEvent, 
 		var streamSeq uint64
 		if err := rows.Scan(
 			&e.TsCollector, &e.TsRouter, &e.Seq, &e.SessionID,
-			&e.RouterIP, &e.PeerIP, &e.Collector,
+			&e.RouterIP, &e.PeerIP, &e.PeerRD, &e.Collector,
 			&e.RIB, &e.Family, &e.Prefix, &e.PathID, &isWithdraw,
 			&nextHop, &e.ASPath, &streamSeq,
 		); err != nil {

@@ -118,7 +118,7 @@ already, precisely so that such a database keeps its own version and
 `vantage-writer` and `vantage-api` refuse to start against it rather than
 appending rows whose shape they have guessed wrong. Both check
 `max(version)` in `vantage.schema_version` against the version they were
-built for (`sink.ExpectedSchemaVersion`, currently **2**) and refuse any
+built for (`sink.ExpectedSchemaVersion`, currently **3**) and refuse any
 other value, older or newer. Recreating the database is therefore the
 default way to move to a new schema version, which for the dev stack means
 `docker compose -f docker-compose.dev.yml down -v` — the init script only
@@ -128,7 +128,10 @@ runs on an empty volume, so a plain `down` will not re-apply an edited
 `deploy/clickhouse/migrations/` holds the exceptions: changes an existing
 archive can be moved forward by, for when recreating the database would
 throw away data that cannot be regenerated. A database the current
-`schema.sql` created already has every migration's effect.
+`schema.sql` created already has every migration's effect. Each file's
+header says what else its upgrade needs. For `002-route-identity.sql` that is
+restarting every collector as well: a peer's VRF and BGP session are recorded
+from then on, and only a new BMP session replaces the rows stored without them.
 
 Apply the migrations your database needs, in order, after
 stopping `vantage-writer` and `vantage-api` (both refuse to start against a

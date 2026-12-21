@@ -200,6 +200,7 @@ peer_state AS (
         p.collector_id                            AS collector_id,
         p.router_ip                               AS router_ip,
         p.peer_ip                                 AS peer_ip,
+        p.peer_rd                                 AS peer_rd,
         p.rib                                      AS rib,
         cur.sid                                    AS sid,
         argMax(p.kind,           (p.seq, p.stream_seq)) AS stored_state,
@@ -251,7 +252,7 @@ peer_state AS (
         ON p.collector_id = cur.collector_id
        AND p.router_ip    = cur.router_ip
        AND p.session_id   = cur.sid
-    GROUP BY p.collector_id, p.router_ip, p.peer_ip, p.rib, cur.sid, cur.epoch_ns, cur.last_beat
+    GROUP BY p.collector_id, p.router_ip, p.peer_ip, p.peer_rd, p.rib, cur.sid, cur.epoch_ns, cur.last_beat
 )`
 
 // peerUpCTE resolves each (router, peer)'s current-session BGP state --
@@ -297,15 +298,17 @@ peer_up AS (
         p.collector_id                         AS collector_id,
         p.router_ip                            AS router_ip,
         p.peer_ip                              AS peer_ip,
+        p.peer_rd                              AS peer_rd,
         cur.sid                                AS sid,
-        argMax(p.kind, (p.seq, p.stream_seq))  AS stored_state,
+        max(p.peer_session)                    AS peer_session,
+        argMax(p.kind, (p.peer_session, p.seq, p.stream_seq)) AS stored_state,
         ` + liveStateSQL + ` AS state
     FROM %[1]s.peer_current p
     INNER JOIN cur
         ON p.collector_id = cur.collector_id
        AND p.router_ip    = cur.router_ip
        AND p.session_id   = cur.sid
-    GROUP BY p.collector_id, p.router_ip, p.peer_ip, cur.sid, cur.epoch_ns, cur.last_beat
+    GROUP BY p.collector_id, p.router_ip, p.peer_ip, p.peer_rd, cur.sid, cur.epoch_ns, cur.last_beat
 )`
 
 // eorCTE is the existence-shaped view of eor_events every route statement
@@ -366,11 +369,11 @@ peer_up AS (
 // own retention window would have expired them.
 const eorCTE = `,
 eor AS (
-    SELECT collector_id, router_ip, peer_ip, rib, session_id,
+    SELECT collector_id, router_ip, peer_ip, peer_rd, rib, session_id, peer_session,
            family        AS fam,
            toUInt8(1)    AS marked
     FROM %[1]s.eor_current
-    GROUP BY collector_id, router_ip, peer_ip, rib, session_id, family
+    GROUP BY collector_id, router_ip, peer_ip, peer_rd, rib, session_id, peer_session, family
 )`
 
 // dumpStateExpr is this package's definition of a single route row's

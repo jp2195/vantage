@@ -74,9 +74,10 @@ const (
 // issued it, and two collectors watching one router can hold the same number
 // at the same time with no contradiction. Last is the previous page's final
 // route key, family-specific, in the order that family's key columns are
-// declared: (rib, prefix, path_id) for unicast, (rib, rd, prefix, path_id) for
-// VPN, and rib plus the whole NLRI tuple (route_type, rd, prefix, mac, ip,
-// ethernet_tag, esi, path_id) for EVPN. Every key leads with rib -- see
+// declared: (rib, peer_rd, prefix, path_id) for unicast, (rib, peer_rd, rd,
+// prefix, path_id) for VPN, and (rib, peer_rd) plus the whole NLRI tuple
+// (route_type, rd, prefix, mac, ip, ethernet_tag, esi on types 1 and 4,
+// path_id, nlri_hash) for EVPN. Every key leads with rib -- see
 // ribColumn for why it is part of the key and not merely a filter, and for the
 // one thing about its Enum8 comparison a reader should not have to
 // rediscover. A nil or empty Last with a Collector and SessionID set
@@ -119,7 +120,8 @@ const (
 //     two clocks with no shared counter (see peerStateCTE) -- and
 //     insertRIBWalkFixture writes exactly that pair on purpose.
 //
-// So all three are required on any cursor and must equal the arguments the
+// So every part of the scope is required on any cursor -- the peer's instance
+// too, which may be "" for all of them -- and must equal the arguments the
 // page was called with; a mismatch is ErrBadFilter. RIB is the walk's rib
 // SCOPE, which is not the same thing as Last's leading element: Last[0] is
 // the rib of the last ROW, and on a walk with no rib scope at all it is
@@ -142,9 +144,38 @@ type RIBCursor struct {
 	SessionID uint64
 	Router    netip.Addr
 	Peer      netip.Addr
+	PeerRD    string
 	RIB       string
 	Last      []any
 }
+
+// RIBScope is what a walk covers. Router and Peer are required. PeerRD and
+// RIB narrow it, and are "" for every routing instance and every rib the peer
+// has.
+type RIBScope struct {
+	Router, Peer netip.Addr
+	// PeerRD is the routing instance the peer is in on the router, as the
+	// route distinguisher BMP names it by; GlobalPeerRD is the global one.
+	PeerRD string
+	RIB    string
+}
+
+// peerRDText names a cursor's routing instance in an error. The value is one
+// the caller sent, so it is described rather than quoted.
+func peerRDText(rd string) string {
+	switch rd {
+	case "":
+		return ""
+	case GlobalPeerRD:
+		return " in the global instance"
+	}
+	return " in one routing instance"
+}
+
+// GlobalPeerRD is how a caller asks for peers of the global routing instance
+// alone, which the peer_rd column holds as "". It is what a zero peer
+// distinguisher reads as, and an empty filter already means every instance.
+const GlobalPeerRD = "0:0"
 
 // ribKeyCol is one column of a family's route key: the SQL column, and the Go
 // type a cursor value for it must have.
@@ -267,9 +298,9 @@ func RIBNames() []string { return slices.Sorted(maps.Keys(ribMembers)) }
 // per-page cost for the one place cost is discussed at all, and note that
 // it too says outright that nothing was measured.
 //
-// evpnRIBKey is rib plus the whole NLRI tuple, for the reason EVPNRoute's own
-// doc comment gives: an EVPN route has no prefix to be keyed on, and two rows
-// differing only in esi or only in ip are two routes.
+// evpnRIBKey is rib, the peer's instance and the whole NLRI tuple, for the
+// reason EVPNRoute's own doc comment gives: an EVPN route has no prefix to be
+// keyed on, and two rows differing only in ip are two routes.
 //
 // r.family is the one column routesSQL's and vpnRoutesSQL's GROUP BYs carry
 // that these keys deliberately do not, so a reader deriving a key from a
@@ -299,8 +330,8 @@ func RIBNames() []string { return slices.Sorted(maps.Keys(ribMembers)) }
 // break: family adds a column to the cursor and changes no answer, so
 // widening the key would be paying a cost against a case nobody can produce.
 //
-// The key is also the contract's -- api/openapi.yaml names (rib, prefix,
-// path_id) for /v1/rib/unicast -- but that is a reason to change both
+// The key is also the contract's -- api/openapi.yaml names (rib, peer_rd,
+// prefix, path_id) for /v1/rib/unicast -- but that is a reason to change both
 // together, not a reason not to. This contract is hand-written in this repo
 // and was amended twice already (rib entered all three page keys;
 // covers= entered the VPN and EVPN filters), so "it is in the contract" is
@@ -311,11 +342,13 @@ func RIBNames() []string { return slices.Sorted(maps.Keys(ribMembers)) }
 var (
 	unicastRIBKey = []ribKeyCol{
 		ribColumn,
+		{col: "r.peer_rd", want: reflect.TypeFor[string]()},
 		{col: "r.prefix", want: reflect.TypeFor[string]()},
 		{col: "r.path_id", want: reflect.TypeFor[uint32]()},
 	}
 	vpnRIBKey = []ribKeyCol{
 		ribColumn,
+		{col: "r.peer_rd", want: reflect.TypeFor[string]()},
 		// r.rd, the column, never the `vrf` alias vpnRoutesSQL gives it in
 		// its SELECT list: this key is rendered into the WHERE and into the
 		// ORDER BY, and both must name the same thing. See vpnRoutesOrder.
@@ -325,14 +358,16 @@ var (
 	}
 	evpnRIBKey = []ribKeyCol{
 		ribColumn,
+		{col: "r.peer_rd", want: reflect.TypeFor[string]()},
 		{col: "r.route_type", want: reflect.TypeFor[uint8]()},
 		{col: "r.rd", want: reflect.TypeFor[string]()},
 		{col: "r.prefix", want: reflect.TypeFor[string]()},
 		{col: "r.mac", want: reflect.TypeFor[string]()},
 		{col: "r.ip", want: reflect.TypeFor[string]()},
 		{col: "r.ethernet_tag", want: reflect.TypeFor[uint32]()},
-		{col: "r.esi", want: reflect.TypeFor[string]()},
+		{col: evpnKeyESI, want: reflect.TypeFor[string]()},
 		{col: "r.path_id", want: reflect.TypeFor[uint32]()},
+		{col: "r.nlri_hash", want: reflect.TypeFor[uint64]()},
 	}
 )
 
@@ -654,24 +689,24 @@ func (q *Q) RIBSessionFor(ctx context.Context, router netip.Addr, collector stri
 // a router watched by one collector needs no name. A collector that has no
 // session for router is ErrBadFilter, since the caller named a collector that
 // is not watching this router.
-func (q *Q) RIBStart(ctx context.Context, router, peer netip.Addr, rib, collector string) (*RIBCursor, error) {
-	if err := checkRIB(rib); err != nil {
+func (q *Q) RIBStart(ctx context.Context, scope RIBScope, collector string) (*RIBCursor, error) {
+	if err := checkRIB(scope.RIB); err != nil {
 		return nil, err
 	}
 	if collector == "" {
 		return nil, nil
 	}
-	sid, err := q.RIBSessionFor(ctx, router, collector)
+	sid, err := q.RIBSessionFor(ctx, scope.Router, collector)
 	if err != nil {
 		return nil, err
 	}
 	if sid == 0 {
 		return nil, fmt.Errorf("%w: the named collector has no session for router %s -- "+
-			"ask Routers which collectors monitor it", ErrBadFilter, router)
+			"ask Routers which collectors monitor it", ErrBadFilter, scope.Router)
 	}
 	return &RIBCursor{
 		Collector: collector, SessionID: sid,
-		Router: router, Peer: peer, RIB: rib,
+		Router: scope.Router, Peer: scope.Peer, PeerRD: scope.PeerRD, RIB: scope.RIB,
 	}, nil
 }
 
@@ -706,9 +741,9 @@ func (q *Q) ribCurrentSession(ctx context.Context, collector string, router neti
 // (router, peer, rib) than the one recorded on the cursor would silently
 // resume a walk from a position that has nothing to do with the new scope,
 // skipping every row that sorts before it with nothing to report the loss.
-func ribCursorScope(ctx context.Context, q *Q, cur *RIBCursor, router, peer netip.Addr, rib string) (
+func ribCursorScope(ctx context.Context, q *Q, cur *RIBCursor, scope RIBScope) (
 	collector string, sid uint64, last []any, err error) {
-	if err := checkRIB(rib); err != nil {
+	if err := checkRIB(scope.RIB); err != nil {
 		return "", 0, nil, err
 	}
 	if cur != nil {
@@ -718,26 +753,27 @@ func ribCursorScope(ctx context.Context, q *Q, cur *RIBCursor, router, peer neti
 				"session -- a session_id is issued by one collector's own clock and means "+
 				"nothing without it (see peerStateCTE)", ErrBadFilter)
 		}
-		if cur.Router != router || cur.Peer != peer {
+		if cur.Router != scope.Router || cur.Peer != scope.Peer || cur.PeerRD != scope.PeerRD {
 			return "", 0, nil, fmt.Errorf("%w: this cursor was issued for a walk of "+
-				"router %s peer %s and cannot be used on a walk of router %s peer %s -- "+
+				"router %s peer %s%s and cannot be used on a walk of router %s peer %s%s -- "+
 				"its position is the last key of a DIFFERENT table, and paging one "+
 				"peer's rows from another peer's position skips every row that sorts "+
 				"before it without reporting anything",
-				ErrBadFilter, cur.Router, cur.Peer, router, peer)
+				ErrBadFilter, cur.Router, cur.Peer, peerRDText(cur.PeerRD),
+				scope.Router, scope.Peer, peerRDText(scope.PeerRD))
 		}
-		if cur.RIB != rib {
+		if cur.RIB != scope.RIB {
 			return "", 0, nil, fmt.Errorf("%w: this cursor was issued for a walk with "+
 				"a different rib scope and cannot be used on a walk %s -- changing the "+
 				"rib mid-walk leaves the "+
 				"position a rib boundary away from where the new scope starts (an empty "+
 				"page and a nil cursor, which reads as a finished walk), and dropping it "+
 				"silently widens the walk to every rib from this position onward",
-				ErrBadFilter, ribScopeText(rib))
+				ErrBadFilter, ribScopeText(scope.RIB))
 		}
 		return collector, sid, last, nil
 	}
-	collector, sid, err = q.ribPin(ctx, router)
+	collector, sid, err = q.ribPin(ctx, scope.Router)
 	return collector, sid, nil, err
 }
 
@@ -832,7 +868,7 @@ func (q *Q) sessionStillCurrent(ctx context.Context, collector string, sid uint6
 // of cur, and cur is defined in peerStateCTE. Sharing the definition is worth
 // more than dropping the aggregate.
 const unicastRIBKeysSQL = "WITH " + peerStateCTE + peerUpCTE + `
-SELECT r.rib, r.prefix, r.path_id
+SELECT r.rib, r.peer_rd, r.prefix, r.path_id
 FROM %[1]s.route_unicast_current r
 INNER JOIN cur
     ON r.collector_id = cur.collector_id
@@ -842,9 +878,11 @@ INNER JOIN peer_up
     ON r.collector_id = peer_up.collector_id
    AND r.router_ip    = peer_up.router_ip
    AND r.peer_ip      = peer_up.peer_ip
+   AND r.peer_rd      = peer_up.peer_rd
+   AND r.peer_session = peer_up.peer_session
    AND cur.sid        = peer_up.sid
 WHERE ` + servedGate + `%[2]s
-GROUP BY r.collector_id, r.router_ip, r.peer_ip, r.rib, r.family, r.prefix, r.path_id
+GROUP BY r.collector_id, r.router_ip, r.peer_ip, r.rib, r.peer_rd, r.family, r.prefix, r.path_id
 HAVING argMax(r.is_withdraw, (r.seq, r.stream_seq)) = 0%[3]s`
 
 // ribSpec is everything that differs between the three families' walks. The
@@ -888,11 +926,11 @@ var (
 	unicastRIBSpec = ribSpec[Route]{
 		what: "unicast", body: routesSQL, key: unicastRIBKey, scan: scanRoutes,
 		keysBody: unicastRIBKeysSQL,
-		keyOf:    func(r Route) []any { return []any{r.RIB, r.Prefix, r.PathID} },
+		keyOf:    func(r Route) []any { return []any{r.RIB, r.PeerRD, r.Prefix, r.PathID} },
 	}
 	vpnRIBSpec = ribSpec[VPNRoute]{
 		what: "vpn", body: vpnRoutesSQL, key: vpnRIBKey, scan: scanVPNRoutes,
-		keyOf: func(r VPNRoute) []any { return []any{r.RIB, r.RD, r.Prefix, r.PathID} },
+		keyOf: func(r VPNRoute) []any { return []any{r.RIB, r.PeerRD, r.RD, r.Prefix, r.PathID} },
 	}
 	evpnRIBSpec = ribSpec[EVPNRoute]{
 		what: "evpn", body: evpnRoutesSQL, key: evpnRIBKey, scan: scanEVPNRoutes,
@@ -902,7 +940,8 @@ var (
 		lead: []any{evpnFamily},
 		keyOf: func(r EVPNRoute) []any {
 			return []any{
-				r.RIB, r.RouteType, r.RD, r.Prefix, r.MAC, r.IP, r.EthernetTag, r.ESI, r.PathID,
+				r.RIB, r.PeerRD, r.RouteType, r.RD, r.Prefix, r.MAC, r.IP, r.EthernetTag,
+				r.keyESI(), r.PathID, r.nlriHash,
 			}
 		},
 	}
@@ -926,9 +965,9 @@ var (
 // limit came back would promise a page that is very often not there, and every
 // walk whose length is a multiple of the page size would end on an empty one.
 // ribPage drops the probe row before returning.
-func ribStatement[T any](db string, spec ribSpec[T], router, peer netip.Addr,
-	rib, collector string, sid uint64, last []any, limit int) (string, []any, error) {
-	f, err := ribPageFilters(spec, router, peer, rib, collector, sid, last)
+func ribStatement[T any](db string, spec ribSpec[T], scope RIBScope,
+	collector string, sid uint64, last []any, limit int) (string, []any, error) {
+	f, err := ribPageFilters(spec, scope, collector, sid, last)
 	if err != nil {
 		return "", nil, err
 	}
@@ -975,12 +1014,13 @@ func ribStatement[T any](db string, spec ribSpec[T], router, peer netip.Addr,
 // that does the walking rather than implied by a CTE defined in another
 // file, and because it is what makes a page that races a reconnect come
 // back empty rather than full of the new dump's rows.
-func ribPageFilters[T any](spec ribSpec[T], router, peer netip.Addr,
-	rib, collector string, sid uint64, last []any) (filters, error) {
+func ribPageFilters[T any](spec ribSpec[T], scope RIBScope,
+	collector string, sid uint64, last []any) (filters, error) {
 	var f filters
-	f.eqAddr("r.router_ip", router)
-	f.eqAddr("r.peer_ip", peer)
-	f.eqNonEmpty("r.rib", rib)
+	f.eqAddr("r.router_ip", scope.Router)
+	f.eqAddr("r.peer_ip", scope.Peer)
+	f.eqPeerRD("r.peer_rd", scope.PeerRD)
+	f.eqNonEmpty("r.rib", scope.RIB)
 	f.eq("r.collector_id", collector)
 	f.eq("r.session_id", sid)
 	if err := f.keyset(spec.key, last); err != nil {
@@ -998,9 +1038,9 @@ func ribPageFilters[T any](spec ribSpec[T], router, peer netip.Addr,
 // is written without such a placeholder -- TestRIBSpecsWithKeysBodyBindNoLead
 // holds that, so a family adopting two-phase paging cannot quietly acquire a
 // misbound argument.
-func ribKeysStatement[T any](db string, spec ribSpec[T], router, peer netip.Addr,
-	rib, collector string, sid uint64, last []any, limit int) (string, []any, error) {
-	f, err := ribPageFilters(spec, router, peer, rib, collector, sid, last)
+func ribKeysStatement[T any](db string, spec ribSpec[T], scope RIBScope,
+	collector string, sid uint64, last []any, limit int) (string, []any, error) {
+	f, err := ribPageFilters(spec, scope, collector, sid, last)
 	if err != nil {
 		return "", nil, err
 	}
@@ -1050,9 +1090,9 @@ func ribKeysStatement[T any](db string, spec ribSpec[T], router, peer netip.Addr
 // behavioral test that fails when the bound goes, so what holds it is an
 // arity assertion: TestRIBStatementBindsEveryPlaceholder's "unicast
 // attributes bound the page at both ends and carry no limit".
-func ribAttrsStatement[T any](db string, spec ribSpec[T], router, peer netip.Addr,
-	rib, collector string, sid uint64, last []any, upto []any) (string, []any, error) {
-	f, err := ribPageFilters(spec, router, peer, rib, collector, sid, last)
+func ribAttrsStatement[T any](db string, spec ribSpec[T], scope RIBScope,
+	collector string, sid uint64, last []any, upto []any) (string, []any, error) {
+	f, err := ribPageFilters(spec, scope, collector, sid, last)
 	if err != nil {
 		return "", nil, err
 	}
@@ -1073,12 +1113,12 @@ func ribAttrsStatement[T any](db string, spec ribSpec[T], router, peer netip.Add
 // the work was scoped to it first. VPN and EVPN adopt this by filling in
 // their own keysBody, and nothing else about them changes.
 func ribFetch[T any](ctx context.Context, q *Q, spec ribSpec[T],
-	router, peer netip.Addr, rib, collector string, sid uint64,
+	scope RIBScope, collector string, sid uint64,
 	last []any, limit int) ([]T, []any, error) {
 	if spec.keysBody != "" {
-		return ribFetchTwoPhase(ctx, q, spec, router, peer, rib, collector, sid, last, limit)
+		return ribFetchTwoPhase(ctx, q, spec, scope, collector, sid, last, limit)
 	}
-	stmt, args, err := ribStatement(q.db, spec, router, peer, rib, collector, sid, last, limit)
+	stmt, args, err := ribStatement(q.db, spec, scope, collector, sid, last, limit)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1137,9 +1177,9 @@ func ribQuery[T any](ctx context.Context, q *Q, spec ribSpec[T],
 // 2026-09-05 was proportional to the page; the only shape that terminated
 // early returned 778 distinct routes in a page of 1000.
 func ribFetchTwoPhase[T any](ctx context.Context, q *Q, spec ribSpec[T],
-	router, peer netip.Addr, rib, collector string, sid uint64,
+	scope RIBScope, collector string, sid uint64,
 	last []any, limit int) ([]T, []any, error) {
-	keysStmt, keysArgs, err := ribKeysStatement(q.db, spec, router, peer, rib, collector, sid, last, limit)
+	keysStmt, keysArgs, err := ribKeysStatement(q.db, spec, scope, collector, sid, last, limit)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1184,7 +1224,7 @@ func ribFetchTwoPhase[T any](ctx context.Context, q *Q, spec ribSpec[T],
 		next = keys[size-1]
 	}
 
-	stmt, args, err := ribAttrsStatement(q.db, spec, router, peer, rib, collector,
+	stmt, args, err := ribAttrsStatement(q.db, spec, scope, collector,
 		sid, last, page[len(page)-1])
 	if err != nil {
 		return nil, nil, err
@@ -1369,19 +1409,19 @@ func ribScanKeys[T any](ctx context.Context, q *Q, spec ribSpec[T],
 // measured, and the reason rib is in the key is correctness (above), not
 // cost.
 func ribPage[T any](ctx context.Context, q *Q, spec ribSpec[T],
-	router, peer netip.Addr, rib string, cur *RIBCursor, limit int) ([]T, *RIBCursor, error) {
-	if !router.IsValid() {
+	scope RIBScope, cur *RIBCursor, limit int) ([]T, *RIBCursor, error) {
+	if !scope.Router.IsValid() {
 		return nil, nil, fmt.Errorf("%w: a %s RIB walk needs a router -- "+
 			"api/openapi.yaml documents router= as required on /v1/rib/%s, and an "+
 			"unscoped walk is a fleet-wide dump, not a wider answer",
 			ErrBadFilter, spec.what, spec.what)
 	}
-	if !peer.IsValid() {
+	if !scope.Peer.IsValid() {
 		return nil, nil, fmt.Errorf("%w: a %s RIB walk needs a peer -- "+
 			"api/openapi.yaml documents peer= as required on /v1/rib/%s",
 			ErrBadFilter, spec.what, spec.what)
 	}
-	collector, sid, last, err := ribCursorScope(ctx, q, cur, router, peer, rib)
+	collector, sid, last, err := ribCursorScope(ctx, q, cur, scope)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1393,7 +1433,7 @@ func ribPage[T any](ctx context.Context, q *Q, spec ribSpec[T],
 		return nil, nil, nil
 	}
 
-	out, next, err := ribFetch(ctx, q, spec, router, peer, rib, collector, sid, last, limit)
+	out, next, err := ribFetch(ctx, q, spec, scope, collector, sid, last, limit)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1401,7 +1441,7 @@ func ribPage[T any](ctx context.Context, q *Q, spec ribSpec[T],
 	// After the rows, never before -- see this function's own doc comment on
 	// why the order is the difference between a loud failure and a silent
 	// truncation.
-	if err := q.sessionStillCurrent(ctx, collector, sid, router); err != nil {
+	if err := q.sessionStillCurrent(ctx, collector, sid, scope.Router); err != nil {
 		return nil, nil, err
 	}
 
@@ -1417,16 +1457,17 @@ func ribPage[T any](ctx context.Context, q *Q, spec ribSpec[T],
 	return out, &RIBCursor{
 		Collector: collector,
 		SessionID: sid,
-		Router:    router,
-		Peer:      peer,
-		RIB:       rib,
+		Router:    scope.Router,
+		Peer:      scope.Peer,
+		PeerRD:    scope.PeerRD,
+		RIB:       scope.RIB,
 		Last:      next,
 	}, nil
 }
 
 // RIBPageUnicast reports one page of one (router, peer, rib)'s current unicast
-// RIB, keyset-ordered by (rib, prefix, path_id) and pinned to one BMP session
-// -- api/openapi.yaml's /v1/rib/unicast, whose own description states the same
+// RIB, keyset-ordered by (rib, peer_rd, prefix, path_id) and pinned to one BMP
+// session -- api/openapi.yaml's /v1/rib/unicast, whose own description states the same
 // key and why rib is part of it.
 //
 // It is Routes' counterpart for the question Routes refuses to answer: Routes
@@ -1447,14 +1488,14 @@ func ribPage[T any](ctx context.Context, q *Q, spec ribSpec[T],
 // same session scoping, the same down-peer exclusion, the same withdrawal
 // exclusion and the same per-family DumpState -- both functions run the same
 // statement under a different ORDER BY.
-func (q *Q) RIBPageUnicast(ctx context.Context, router, peer netip.Addr, rib string,
+func (q *Q) RIBPageUnicast(ctx context.Context, scope RIBScope,
 	cur *RIBCursor, limit int) ([]Route, *RIBCursor, error) {
-	return ribPage(ctx, q, unicastRIBSpec, router, peer, rib, cur, limit)
+	return ribPage(ctx, q, unicastRIBSpec, scope, cur, limit)
 }
 
 // RIBPageVPN reports one page of one (router, peer, rib)'s current VPN and
-// labeled RIB, keyset-ordered by (rib, rd, prefix, path_id) and pinned to one
-// BMP session -- api/openapi.yaml's /v1/rib/vpn.
+// labeled RIB, keyset-ordered by (rib, peer_rd, rd, prefix, path_id) and
+// pinned to one BMP session -- api/openapi.yaml's /v1/rib/vpn.
 //
 // The key leads with rib, for the reason ribColumn gives. PAST rib it leads
 // with rd, because a VPN route's identity does: two VRFs can carry the very
@@ -1467,14 +1508,13 @@ func (q *Q) RIBPageUnicast(ctx context.Context, router, peer netip.Addr, rib str
 // route_vpn is unreachable through it, and this is where such a dump belongs.
 // See ribPage for the design and RIBPageUnicast for the paging protocol; every
 // row is a VPNRoute exactly as VPNRoutes returns it.
-func (q *Q) RIBPageVPN(ctx context.Context, router, peer netip.Addr, rib string,
+func (q *Q) RIBPageVPN(ctx context.Context, scope RIBScope,
 	cur *RIBCursor, limit int) ([]VPNRoute, *RIBCursor, error) {
-	return ribPage(ctx, q, vpnRIBSpec, router, peer, rib, cur, limit)
+	return ribPage(ctx, q, vpnRIBSpec, scope, cur, limit)
 }
 
 // RIBPageEVPN reports one page of one (router, peer, rib)'s current EVPN RIB,
-// keyset-ordered by rib plus the whole NLRI tuple (route_type, rd, prefix,
-// mac, ip, ethernet_tag, esi, path_id) and pinned to one BMP session --
+// keyset-ordered by evpnRIBKey and pinned to one BMP session --
 // api/openapi.yaml's /v1/rib/evpn.
 //
 // Past rib (see ribColumn), the key is the entire NLRI tuple because an EVPN
@@ -1488,7 +1528,7 @@ func (q *Q) RIBPageVPN(ctx context.Context, router, peer netip.Addr, rib string,
 // It is EVPNRoutes' counterpart for the dump EVPNRoutes refuses. See ribPage
 // for the design and RIBPageUnicast for the paging protocol; every row is an
 // EVPNRoute exactly as EVPNRoutes returns it.
-func (q *Q) RIBPageEVPN(ctx context.Context, router, peer netip.Addr, rib string,
+func (q *Q) RIBPageEVPN(ctx context.Context, scope RIBScope,
 	cur *RIBCursor, limit int) ([]EVPNRoute, *RIBCursor, error) {
-	return ribPage(ctx, q, evpnRIBSpec, router, peer, rib, cur, limit)
+	return ribPage(ctx, q, evpnRIBSpec, scope, cur, limit)
 }

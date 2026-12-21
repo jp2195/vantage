@@ -85,7 +85,7 @@ func insertCollRoute(t *testing.T, router, peer, rib, prefix string, flags []str
 		flags = []string{}
 	}
 	ts, seq := collFixTS()
-	batch, err := conn.PrepareBatch(ctx, "INSERT INTO "+apiTestDB+".route_unicast")
+	batch, err := chtest.PrepareFixture(ctx, conn, apiTestDB, "route_unicast")
 	if err != nil {
 		t.Fatalf("prepare route_unicast: %v", err)
 	}
@@ -141,7 +141,7 @@ func insertCollStat(t *testing.T, router, peer string, counter8 uint64) {
 	ctx := t.Context()
 	conn := chtest.Require(t, ctx, apiTestDB)
 	ts, seq := collFixTS()
-	batch, err := conn.PrepareBatch(ctx, "INSERT INTO "+apiTestDB+".stats_events")
+	batch, err := chtest.PrepareFixture(ctx, conn, apiTestDB, "stats_events")
 	if err != nil {
 		t.Fatalf("prepare stats_events: %v", err)
 	}

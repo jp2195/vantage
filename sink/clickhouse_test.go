@@ -29,10 +29,11 @@ import (
 // deploy/clickhouse/schema.sql must have changed with it.
 func TestExpectedSchemaVersion(t *testing.T) {
 	// Version 1 is the squashed public baseline; version 2 adds
-	// collector_beats (migrations/001). The next shape change is version 3
+	// collector_beats (migrations/001); version 3 completes the identity of
+	// peers and routes (migrations/002). The next shape change is version 4
 	// and brings its own migration;
 	// TestSchemaAndItsHighestMigrationDeclareTheSameVersion enforces that.
-	if ExpectedSchemaVersion != 2 {
+	if ExpectedSchemaVersion != 3 {
 		t.Fatalf("ExpectedSchemaVersion = %d; if the schema changed, update "+
 			"schema.sql's own version insert to match and add a migration",
 			ExpectedSchemaVersion)

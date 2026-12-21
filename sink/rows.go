@@ -1,10 +1,14 @@
 package sink
 
 import (
+	"cmp"
+	"encoding/binary"
 	"encoding/hex"
 	"fmt"
+	"hash/fnv"
 	"maps"
 	"net/netip"
+	"slices"
 
 	"github.com/jp2195/vantage/bgp"
 	vantagev1 "github.com/jp2195/vantage/schema/vantage/v1"
@@ -59,6 +63,7 @@ func RowsFor(env *vantagev1.Envelope, streamSeq uint64) (Rows, error) {
 				// shared attribute-level ones (unknown) -- see its doc
 				// comment for why the DDL only has room for the merge.
 				UnknownTLVs: mergedUnknownTLVs(unknown, n.GetUnknownTlvs()),
+				NLRIHash:    lsNLRIHash(n.GetUnknownTlvs(), 0),
 			})
 		}
 		for _, l := range p.Ls.GetLinks() {
@@ -77,7 +82,9 @@ func RowsFor(env *vantagev1.Envelope, streamSeq uint64) (Rows, error) {
 				AdjSIDWeights: adjSidWeights(l.GetAdjSids()),
 				TEMetric:      l.GetTeMetric(), IGPMetric: l.GetIgpMetric(),
 				AdminGroup: l.GetAdminGroup(), MaxBandwidth: l.GetMaxBandwidth(),
-				UnknownTLVs: mergedUnknownTLVs(unknown, l.GetUnknownTlvs()),
+				UnknownTLVs:     mergedUnknownTLVs(unknown, l.GetUnknownTlvs()),
+				NLRIHash:        lsNLRIHash(l.GetUnknownTlvs(), 0),
+				AttrLinkLocalID: l.GetAttrLinkLocalId(), AttrLinkRemoteID: l.GetAttrLinkRemoteId(),
 			})
 		}
 		for _, pfx := range p.Ls.GetPrefixes() {
@@ -100,6 +107,7 @@ func RowsFor(env *vantagev1.Envelope, streamSeq uint64) (Rows, error) {
 				PrefixAttrFlags: uint8(pfx.GetPrefixAttrFlags()),
 				OSPFRouteType:   uint8(pfx.GetOspfRouteType()),
 				UnknownTLVs:     mergedUnknownTLVs(unknown, pfx.GetUnknownTlvs()),
+				NLRIHash:        lsNLRIHash(pfx.GetUnknownTlvs(), pfx.GetOspfRouteType()),
 			})
 		}
 		// Emit a raw ls_events row whenever there is content that belongs
@@ -211,7 +219,50 @@ func commonColumns(env *vantagev1.Envelope, streamSeq uint64) envelope {
 		TsCollector:   env.GetTsCollector().AsTime(),
 		ParseFlags:    flags,
 		StreamSeq:     streamSeq,
+		PeerRD:        peerRD(env.GetPeer().GetDistinguisher()),
+		PeerSession:   env.GetPeerSession(),
 	}
+}
+
+// peerRD renders a BMP Peer Distinguisher (RFC 7854 4.2) for the peer_rd
+// column: "" for zero, which is the global instance, and otherwise the route
+// distinguisher it holds. A local instance peer (type 2) may carry any value,
+// so one that is no known RD type is written in hex.
+func peerRD(d uint64) string {
+	if d == 0 {
+		return ""
+	}
+	if rd, err := bgp.FormatRD([8]byte(binary.BigEndian.AppendUint64(nil, d))); err == nil {
+		return rd
+	}
+	return fmt.Sprintf("0x%016x", d)
+}
+
+// nlriHash hashes the bytes of an NLRI that have no column of their own, for
+// the nlri_hash column. It is 0 for none.
+func nlriHash(b []byte) uint64 {
+	if len(b) == 0 {
+		return 0
+	}
+	h := fnv.New64a()
+	h.Write(b)
+	return h.Sum64()
+}
+
+// lsNLRIHash is nlriHash for a link-state NLRI: the descriptor TLVs this
+// build does not decode, and a prefix's OSPF route type, which has a column
+// that is not in the sorting key.
+func lsNLRIHash(tlvs map[uint32][]byte, ospfRouteType uint32) uint64 {
+	var b []byte
+	for _, typ := range slices.Sorted(maps.Keys(tlvs)) {
+		b = binary.BigEndian.AppendUint32(b, typ)
+		b = binary.BigEndian.AppendUint32(b, uint32(len(tlvs[typ])))
+		b = append(b, tlvs[typ]...)
+	}
+	if ospfRouteType != 0 {
+		b = append(b, byte(ospfRouteType))
+	}
+	return nlriHash(b)
 }
 
 // ribName renders PeerId's O flag (RFC 8671) crossed with its L flag as the
@@ -378,14 +429,18 @@ func vpnRow(e envelope, at attrs, fam string, p *vantagev1.VpnPrefix, wd uint8) 
 	}
 }
 
+// evpnRow puts whichever address the route type has in the ip column: the
+// host's in a MAC/IP route, the originating router's in types 3 and 4, where
+// it is what tells one VTEP's route from another's under a shared RD.
 func evpnRow(e envelope, at attrs, r *vantagev1.EvpnRoute, wd uint8) EvpnRow {
 	return EvpnRow{
 		envelope: e, attrs: at,
 		RouteType: uint8(r.GetRouteType()), RD: r.GetRd(),
-		Prefix: r.GetPrefix(), MAC: r.GetMac(), IP: r.GetIp(),
+		Prefix: r.GetPrefix(), MAC: r.GetMac(), IP: cmp.Or(r.GetIp(), r.GetOriginatingIp()),
 		GatewayIP: r.GetGatewayIp(), EthernetTag: r.GetEthernetTag(),
 		ESI: r.GetEsi(), Labels: r.GetLabels(),
 		PathID: r.GetPathId(), IsWithdraw: wd,
+		NLRIHash: nlriHash(r.GetRaw()),
 	}
 }
 

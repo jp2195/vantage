@@ -981,17 +981,17 @@ func (s *Server) handleRoutes(w http.ResponseWriter, r *http.Request) {
 	}
 
 	uf := query.RouteFilter{
-		Prefix: prefix, Covers: covers, Router: router, Peer: peer, RIB: rib,
+		Prefix: prefix, Covers: covers, Router: router, Peer: peer, PeerRD: p.str("peer_rd"), RIB: rib,
 		OriginASN: originASN, ThroughASN: throughASN, Community: comm,
 		Limit: s.cfg.MaxPage,
 	}
 	vf := query.VPNRouteFilter{
-		Prefix: prefix, Covers: covers, Router: router, Peer: peer, RIB: rib,
+		Prefix: prefix, Covers: covers, Router: router, Peer: peer, PeerRD: p.str("peer_rd"), RIB: rib,
 		OriginASN: originASN, ThroughASN: throughASN, Community: comm,
 		Limit: s.cfg.MaxPage,
 	}
 	ef := query.EVPNRouteFilter{
-		Prefix: prefix, Covers: covers, Router: router, Peer: peer, RIB: rib,
+		Prefix: prefix, Covers: covers, Router: router, Peer: peer, PeerRD: p.str("peer_rd"), RIB: rib,
 		OriginASN: originASN, ThroughASN: throughASN, Community: comm,
 		Limit: s.cfg.MaxPage,
 	}
@@ -1115,6 +1115,7 @@ func (s *Server) handleUnicastRoutes(w http.ResponseWriter, r *http.Request) {
 		Family:     p.str("family"),
 		Router:     p.addr("router"),
 		Peer:       p.addr("peer"),
+		PeerRD:     p.str("peer_rd"),
 		RIB:        p.rib(),
 		OriginASN:  p.asn("origin_asn"),
 		ThroughASN: p.asn("through_asn"),
@@ -1169,6 +1170,7 @@ func (s *Server) handleVPNRoutes(w http.ResponseWriter, r *http.Request) {
 		Family:     p.str("family"),
 		Router:     p.addr("router"),
 		Peer:       p.addr("peer"),
+		PeerRD:     p.str("peer_rd"),
 		RIB:        p.rib(),
 		OriginASN:  p.asn("origin_asn"),
 		ThroughASN: p.asn("through_asn"),
@@ -1220,6 +1222,7 @@ func (s *Server) handleEVPNRoutes(w http.ResponseWriter, r *http.Request) {
 		RouteType:  p.evpnRouteType(),
 		Router:     p.addr("router"),
 		Peer:       p.addr("peer"),
+		PeerRD:     p.str("peer_rd"),
 		RIB:        p.rib(),
 		OriginASN:  p.asn("origin_asn"),
 		ThroughASN: p.asn("through_asn"),
@@ -1278,6 +1281,7 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 		Since:  p.since(time.Now()),
 		Router: p.addr("router"),
 		Peer:   p.addr("peer"),
+		PeerRD: p.str("peer_rd"),
 		RIB:    p.rib(),
 	}
 	if p.err != nil {
@@ -1371,6 +1375,11 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 const eventsHalfScopeHint = "/v1/events answers a scoped (router, peer) " +
 	"walk or an unscoped, capped fleet-wide question; naming only one is neither"
 
+// errEventsPeerRDNeedsPeer is the 400 for peer_rd= on the fleet-wide question,
+// which takes no peer for it to narrow.
+var errEventsPeerRDNeedsPeer = errors.New("peer_rd= on /v1/events narrows " +
+	"peer=, so it needs router= and peer= too")
+
 // eventsScoped is /v1/events' original body, moved and otherwise untouched.
 // See handleEvents for the mode split and query.PeerEventsPage for why the
 // cursor is unpinned.
@@ -1386,6 +1395,7 @@ func (s *Server) eventsScoped(w http.ResponseWriter, r *http.Request, p *params,
 	f := query.PeerEventFilter{
 		Router: router,
 		Peer:   peer,
+		PeerRD: p.str("peer_rd"),
 		RIB:    p.rib(),
 		Since:  p.since(now),
 		Cursor: p.unpinnedCursor(),
@@ -1416,6 +1426,10 @@ func (s *Server) eventsScoped(w http.ResponseWriter, r *http.Request, p *params,
 func (s *Server) eventsUnscoped(w http.ResponseWriter, r *http.Request, p *params, now time.Time) {
 	if p.unpinnedCursor() != nil {
 		s.badParam(w, errEventsCursorNeedsScope)
+		return
+	}
+	if p.str("peer_rd") != "" {
+		s.badParam(w, errEventsPeerRDNeedsPeer)
 		return
 	}
 	since := p.since(now)
@@ -1589,15 +1603,20 @@ const unscopedChurnHint = "The churn signal classifies every row the window cove
 // not parse it, and this is the one place the tree would need them to.
 func ribPage[T, W any](
 	s *Server, w http.ResponseWriter, r *http.Request,
-	page func(ctx context.Context, router, peer netip.Addr, rib string,
+	page func(ctx context.Context, scope query.RIBScope,
 		cur *query.RIBCursor, limit int) ([]T, *query.RIBCursor, error),
 	convert func(T) W,
 	state func(T) string,
 	key func(T) (string, netip.Addr),
 ) {
 	p := newParams(r)
-	router, peer := p.requiredAddr("router"), p.requiredAddr("peer")
-	rib, cur, limit := p.rib(), p.cursor(), p.limit(s.cfg)
+	scope := query.RIBScope{
+		Router: p.requiredAddr("router"),
+		Peer:   p.requiredAddr("peer"),
+		PeerRD: p.str("peer_rd"),
+		RIB:    p.rib(),
+	}
+	cur, limit := p.cursor(), p.limit(s.cfg)
 	collector := p.str("collector")
 	if p.err != nil {
 		s.badParam(w, p.err)
@@ -1632,7 +1651,7 @@ func ribPage[T, W any](
 				return
 			}
 		} else {
-			start, err := s.q.RIBStart(r.Context(), router, peer, rib, collector)
+			start, err := s.q.RIBStart(r.Context(), scope, collector)
 			if err != nil {
 				s.fail(w, r, err)
 				return
@@ -1641,7 +1660,7 @@ func ribPage[T, W any](
 		}
 	}
 
-	rows, next, err := page(r.Context(), router, peer, rib, cur, limit)
+	rows, next, err := page(r.Context(), scope, cur, limit)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -1811,6 +1830,7 @@ func (s *Server) handleLSNodes(w http.ResponseWriter, r *http.Request) {
 	f := query.LSNodeFilter{
 		Router:   router,
 		Peer:     peer,
+		PeerRD:   p.str("peer_rd"),
 		RIB:      p.rib(),
 		Protocol: p.protocol(),
 		Area:     p.optU32("area"),
@@ -1896,6 +1916,7 @@ func (s *Server) handleLSLinks(w http.ResponseWriter, r *http.Request) {
 	f := query.LSLinkFilter{
 		Router:     router,
 		Peer:       peer,
+		PeerRD:     p.str("peer_rd"),
 		RIB:        p.rib(),
 		Protocol:   p.protocol(),
 		Area:       p.optU32("area"),
@@ -1983,6 +2004,7 @@ func (s *Server) handleLSPrefixes(w http.ResponseWriter, r *http.Request) {
 	f := query.LSPrefixFilter{
 		Router:   router,
 		Peer:     peer,
+		PeerRD:   p.str("peer_rd"),
 		RIB:      p.rib(),
 		Protocol: p.protocol(),
 		Area:     p.optU32("area"),

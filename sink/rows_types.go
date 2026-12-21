@@ -29,6 +29,8 @@ type envelope struct {
 	TsCollector time.Time
 	ParseFlags  []string
 	StreamSeq   uint64
+	PeerRD      string
+	PeerSession uint32
 }
 
 // attrs holds the BGP path attributes shared by all three route tables.
@@ -110,6 +112,7 @@ type EvpnRow struct {
 	Labels      []uint32
 	PathID      uint32
 	IsWithdraw  uint8
+	NLRIHash    uint64
 }
 
 type LsRow struct {
@@ -151,6 +154,7 @@ type LsNodeRow struct {
 	SrlbSize     uint32
 	SrAlgorithms []uint8
 	UnknownTLVs  map[uint16]string
+	NLRIHash     uint64
 }
 
 // LsLinkRow is one BGP-LS link NLRI (RFC 9552 §5.3). local_node_key and
@@ -162,29 +166,32 @@ type LsNodeRow struct {
 // misalign.
 type LsLinkRow struct {
 	envelope
-	Protocol       uint8
-	Identifier     uint64
-	LocalASN       uint32
-	LocalBgplsID   uint32
-	LocalArea      uint32
-	LocalRouterID  string
-	RemoteASN      uint32
-	RemoteBgplsID  uint32
-	RemoteArea     uint32
-	RemoteRouterID string
-	LocalIfAddr    string
-	RemoteIfAddr   string
-	LinkLocalID    uint32
-	LinkRemoteID   uint32
-	IsWithdraw     uint8
-	AdjSIDs        []uint32
-	AdjSIDFlags    []uint8
-	AdjSIDWeights  []uint8
-	TEMetric       uint32
-	IGPMetric      uint32
-	AdminGroup     uint32
-	MaxBandwidth   float32
-	UnknownTLVs    map[uint16]string
+	Protocol         uint8
+	Identifier       uint64
+	LocalASN         uint32
+	LocalBgplsID     uint32
+	LocalArea        uint32
+	LocalRouterID    string
+	RemoteASN        uint32
+	RemoteBgplsID    uint32
+	RemoteArea       uint32
+	RemoteRouterID   string
+	LocalIfAddr      string
+	RemoteIfAddr     string
+	LinkLocalID      uint32
+	LinkRemoteID     uint32
+	IsWithdraw       uint8
+	AdjSIDs          []uint32
+	AdjSIDFlags      []uint8
+	AdjSIDWeights    []uint8
+	TEMetric         uint32
+	IGPMetric        uint32
+	AdminGroup       uint32
+	MaxBandwidth     float32
+	UnknownTLVs      map[uint16]string
+	NLRIHash         uint64
+	AttrLinkLocalID  uint32
+	AttrLinkRemoteID uint32
 }
 
 // LsPrefixRow is one IPv4 Topology Prefix NLRI. Prefix is rendered text
@@ -209,6 +216,7 @@ type LsPrefixRow struct {
 	PrefixAttrFlags uint8
 	OSPFRouteType   uint8
 	UnknownTLVs     map[uint16]string
+	NLRIHash        uint64
 }
 
 type PeerRow struct {

@@ -39,23 +39,20 @@ var evpnFamily = subjects.FamilyToken(bgp.FamilyEVPN)
 // evpnRoutesSQL answers "which EVPN NLRIs are live right now, fleet-wide"
 // the way routesSQL and vpnRoutesSQL answer it for their own tables, at the
 // granularity route_evpn actually carries: one row per (collector, router,
-// peer, rib, route_type, rd, prefix, mac, ip, ethernet_tag, esi, path_id).
+// peer, peer_rd, rib, route_type, rd, prefix, mac, ip, ethernet_tag, esi on
+// types 1 and 4, path_id, nlri_hash).
 //
 // That GROUP BY is the whole NLRI tuple, and every component of it is load
 // bearing rather than defensive. An EVPN route is not identified by a
 // prefix -- a type-2 MAC/IP route has no prefix at all, and a type-3 IMET
-// route has neither prefix nor MAC nor IP -- so there is no shorter key to
-// fall back on. Two rows differing only in esi are two routes for the
-// identical reason two rows differing only in path_id are (see Route's own
-// doc comment on PathID), and the live archive cannot prove that: its 202
-// rows carry exactly two distinct ESI values, the all-zero one on every
-// type-2 and type-5 row and the empty one on every type-3 row, never two
-// under the same NLRI. TestEVPNRoutes' "two routes differing only in ESI
-// are two routes" subtest is fixture-only for that reason. What the archive
-// DOES prove is that the key cannot be shortened: its 202 rows collapse to
-// 16 distinct tuples, and the type-2 rows under one rd and mac differ only
-// in ip -- so a key missing ip merges an "MAC only" advertisement with the
-// "MAC plus IP" one and reports one of them, plausibly, as the answer.
+// route has neither prefix nor MAC, only its originating router's address in
+// ip -- so there is no shorter key to fall back on. The type-2 rows under one
+// rd and mac differ only in ip, so a key missing ip merges a "MAC only"
+// advertisement with the "MAC plus IP" one and reports one of them,
+// plausibly, as the answer. The ESI counts only where RFC 7432 makes it part
+// of the key; see evpnKeyESI. nlri_hash stands for the parts of an NLRI that
+// have no column, which is the whole value of a type this decoder does not
+// read.
 //
 // The columns of that key are selected plainly and unaliased, the way
 // routesSQL selects r.prefix: they are real columns, so no SELECT alias
@@ -121,15 +118,16 @@ var evpnFamily = subjects.FamilyToken(bgp.FamilyEVPN)
 // currently holds.
 //
 // ORDER BY carries the entire route key, not just the leading columns.
-// Without esi and ip in it, two rows differing only there have no tie-break
+// Without ip in it, two rows differing only there have no tie-break
 // at all, so which one lands in got[0] versus got[1] is unspecified and a
 // test indexing either would flake on nothing more than execution order --
 // the same lesson vpnRoutesSQL's ORDER BY records for rib and path_id.
 const evpnRoutesSQL = "WITH " + peerStateCTE + peerUpCTE + eorCTE + `
 SELECT
     argMax(r.router_sysname, (r.seq, r.stream_seq)) AS sysname,
-    r.router_ip, r.peer_ip, r.collector_id, r.rib, r.path_id,
-    r.route_type, r.rd, r.prefix, r.mac, r.ip, r.ethernet_tag, r.esi,
+    r.router_ip, r.peer_ip, r.peer_rd, r.collector_id, r.rib, r.path_id,
+    r.route_type, r.rd, r.prefix, r.mac, r.ip, r.ethernet_tag,
+    argMax(r.esi,           (r.seq, r.stream_seq)) AS live_esi,
     argMax(r.gateway_ip,    (r.seq, r.stream_seq)) AS live_gateway_ip,
     argMax(r.next_hop,      (r.seq, r.stream_seq)) AS live_next_hop,
     argMax(r.as_path,       (r.seq, r.stream_seq)) AS live_as_path,
@@ -141,7 +139,8 @@ SELECT
     argMax(r.large_communities, (r.seq, r.stream_seq))   AS live_large_communities,
     argMax(r.ext_communities,   (r.seq, r.stream_seq))   AS live_ext_communities,
     argMax(r.is_withdraw,   (r.seq, r.stream_seq)) AS live_is_withdraw,
-    any(` + dumpStateExpr + `)                     AS dump_state
+    any(` + dumpStateExpr + `)                     AS dump_state,
+    r.nlri_hash
 FROM %[1]s.route_evpn_current r
 INNER JOIN cur
     ON r.collector_id = cur.collector_id
@@ -151,24 +150,37 @@ INNER JOIN peer_up
     ON r.collector_id = peer_up.collector_id
    AND r.router_ip    = peer_up.router_ip
    AND r.peer_ip      = peer_up.peer_ip
+   AND r.peer_rd      = peer_up.peer_rd
+   AND r.peer_session = peer_up.peer_session
    AND cur.sid        = peer_up.sid
 LEFT JOIN peer_state
     ON r.collector_id = peer_state.collector_id
    AND r.router_ip    = peer_state.router_ip
    AND r.peer_ip      = peer_state.peer_ip
+   AND r.peer_rd      = peer_state.peer_rd
    AND r.rib          = peer_state.rib
    AND cur.sid        = peer_state.sid
 LEFT JOIN eor
     ON eor.collector_id = r.collector_id
    AND eor.router_ip    = r.router_ip
    AND eor.peer_ip      = r.peer_ip
+   AND eor.peer_rd      = r.peer_rd
+   AND eor.peer_session = r.peer_session
    AND eor.rib          = r.rib
    AND eor.session_id   = cur.sid
    AND eor.fam          = ?
 WHERE ` + servedGate + `%[2]s
-GROUP BY r.collector_id, r.router_ip, r.peer_ip, r.rib,
-         r.route_type, r.rd, r.prefix, r.mac, r.ip, r.ethernet_tag, r.esi, r.path_id
+GROUP BY r.collector_id, r.router_ip, r.peer_ip, r.rib, r.peer_rd,
+         r.route_type, r.rd, r.prefix, r.mac, r.ip, r.ethernet_tag,
+         ` + evpnKeyESI + `, r.path_id, r.nlri_hash
 HAVING live_is_withdraw = 0%[3]s`
+
+// evpnKeyESI is the ESI where it is part of what a route is: in the Ethernet
+// A-D and Ethernet Segment routes, types 1 and 4. RFC 7432 7.2 leaves it out
+// of a MAC/IP route's key and RFC 9136 3.1 out of an IP prefix route's, so a
+// host that moves to another segment, or is withdrawn with no ESI, is still
+// the one route.
+const evpnKeyESI = `if(r.route_type IN (1, 4), r.esi, '')`
 
 // evpnRoutesOrder is the ordering EVPNRoutes reports its answer in, appended
 // to evpnRoutesSQL by evpnRoutesStatement, exactly as routesOrder is to
@@ -176,8 +188,8 @@ HAVING live_is_withdraw = 0%[3]s`
 // builds to this same body instead. See evpnRoutesSQL's own doc comment for why this one
 // carries the entire route key rather than its leading columns.
 const evpnRoutesOrder = `
-ORDER BY sysname, r.peer_ip, r.route_type, r.rd, r.prefix, r.mac, r.ip,
-         r.ethernet_tag, r.esi, r.path_id, r.collector_id`
+ORDER BY sysname, r.peer_ip, r.peer_rd, r.route_type, r.rd, r.prefix, r.mac, r.ip,
+         r.ethernet_tag, ` + evpnKeyESI + `, r.path_id, r.nlri_hash, r.collector_id`
 
 // evpnRoutesStatement renders evpnRoutesSQL for one EVPNRouteFilter and
 // returns it with the values its placeholders bind, in the order the driver
@@ -312,12 +324,12 @@ func scanEVPNRoutes(rows driver.Rows) ([]EVPNRoute, error) {
 		// guarantees every row reaching here has live_is_withdraw = 0.
 		var liveIsWithdraw uint8
 		if err := rows.Scan(
-			&r.RouterSysName, &r.RouterIP, &r.PeerIP, &r.Collector, &r.RIB, &r.PathID,
+			&r.RouterSysName, &r.RouterIP, &r.PeerIP, &r.PeerRD, &r.Collector, &r.RIB, &r.PathID,
 			&r.RouteType, &r.RD, &r.Prefix, &r.MAC, &r.IP, &r.EthernetTag, &r.ESI,
 			&r.GatewayIP, &nextHop, &r.ASPath, &r.Labels, &r.RouteTargets,
 			&r.MED, &r.LocalPref, &communities, &r.LargeCommunities,
 			&r.ExtCommunities,
-			&liveIsWithdraw, &r.DumpState,
+			&liveIsWithdraw, &r.DumpState, &r.nlriHash,
 		); err != nil {
 			return nil, fmt.Errorf("scan evpn route: %w", err)
 		}

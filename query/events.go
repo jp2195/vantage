@@ -40,14 +40,17 @@ type PeerEvent struct {
 	RouterIP      netip.Addr
 	RouterSysname string
 	PeerIP        netip.Addr
-	PeerASN       uint32
-	Collector     string
-	RIB           string
-	Kind          string
-	DownReason    uint32
-	LocalIP       netip.Addr
-	LocalPort     uint32
-	RemotePort    uint32
+	// PeerRD is the routing instance the peer is in, as the route
+	// distinguisher BMP names it by, or "" for the global one.
+	PeerRD     string
+	PeerASN    uint32
+	Collector  string
+	RIB        string
+	Kind       string
+	DownReason uint32
+	LocalIP    netip.Addr
+	LocalPort  uint32
+	RemotePort uint32
 }
 
 // PeerEventFilter is the narrowing PeerEventsPage accepts: GET /v1/events'
@@ -61,6 +64,8 @@ type PeerEventFilter struct {
 	// missing either, the way RouteHistory refuses a missing Prefix.
 	Router netip.Addr
 	Peer   netip.Addr
+	// PeerRD narrows Peer to one routing instance; see RIBScope.PeerRD.
+	PeerRD string
 
 	// RIB narrows to one rib; "" crosses every rib the peer appears under,
 	// exactly as HistoryFilter.RIB and every RIB/LS walk's own RIB field do.
@@ -174,7 +179,7 @@ func (f PeerEventFilter) check() error {
 // since it is not the cursor.
 const peerEventsSQL = `
 SELECT
-    pe.router_ip, pe.peer_ip, pe.rib, pe.ts_router, pe.stream_seq,
+    pe.router_ip, pe.peer_ip, any(pe.peer_rd) AS live_peer_rd, pe.rib, pe.ts_router, pe.stream_seq,
     max(pe.ts_collector)                     AS latest_ts_collector,
     argMax(pe.seq,            pe.ts_collector) AS seq,
     argMax(pe.session_id,     pe.ts_collector) AS session_id,
@@ -208,7 +213,7 @@ func scanPeerEvents(rows driver.Rows) ([]PeerEvent, error) {
 		var e PeerEvent
 		var localPort, remotePort uint16
 		if err := rows.Scan(
-			&e.RouterIP, &e.PeerIP, &e.RIB, &e.TsRouter, &e.StreamSeq,
+			&e.RouterIP, &e.PeerIP, &e.PeerRD, &e.RIB, &e.TsRouter, &e.StreamSeq,
 			&e.TsCollector,
 			&e.Seq, &e.SessionID, &e.Collector, &e.RouterSysname, &e.PeerASN,
 			&e.Kind, &e.DownReason, &e.LocalIP, &localPort, &remotePort,
@@ -272,14 +277,14 @@ func (q *Q) PeerEventsPage(ctx context.Context, f PeerEventFilter) ([]PeerEvent,
 	haveCursor := f.Cursor != nil
 	if haveCursor {
 		c := f.Cursor
-		if c.Router != f.Router || c.Peer != f.Peer || c.RIB != f.RIB {
+		if c.Router != f.Router || c.Peer != f.Peer || c.PeerRD != f.PeerRD || c.RIB != f.RIB {
 			// The cursor's own rib is not named: the cursor is opaque but
 			// not signed, so that field is whatever text the caller sent.
 			return nil, nil, fmt.Errorf("%w: this cursor was issued for a different "+
-				"walk and cannot be used on a walk of router %s peer %s %s -- its "+
+				"walk and cannot be used on a walk of router %s peer %s%s %s -- its "+
 				"position is the last key of a DIFFERENT walk, "+
 				"and paging one scope from another's cursor skips or repeats rows "+
-				"silently", ErrBadFilter, f.Router, f.Peer, ribScopeText(f.RIB))
+				"silently", ErrBadFilter, f.Router, f.Peer, peerRDText(f.PeerRD), ribScopeText(f.RIB))
 		}
 		if len(c.Last) != 2 {
 			return nil, nil, fmt.Errorf("%w: cursor carries %d key values, want 2 "+
@@ -311,6 +316,7 @@ func (q *Q) PeerEventsPage(ctx context.Context, f PeerEventFilter) ([]PeerEvent,
 	var w filters
 	w.eqAddr("pe.router_ip", f.Router)
 	w.eqAddr("pe.peer_ip", f.Peer)
+	w.eqPeerRD("pe.peer_rd", f.PeerRD)
 	w.eqNonEmpty("pe.rib", f.RIB)
 	w.since("pe.ts_collector", f.Since)
 	if haveCursor {
@@ -369,6 +375,7 @@ func (q *Q) PeerEventsPage(ctx context.Context, f PeerEventFilter) ([]PeerEvent,
 	return out, &RIBCursor{
 		Router: f.Router,
 		Peer:   f.Peer,
+		PeerRD: f.PeerRD,
 		RIB:    f.RIB,
 		Last:   []any{uint64(micro), last1.StreamSeq},
 	}, nil

@@ -1550,9 +1550,13 @@ type LsLink struct {
 	// unknown_tlvs: see LsNode.unknown_tlvs -- same rationale, this link's own
 	// Link NLRI TLVs (including local/remote node descriptor sub-TLVs) rather
 	// than the shared BGP-LS Attribute's.
-	UnknownTlvs   map[uint32][]byte `protobuf:"bytes,15,rep,name=unknown_tlvs,json=unknownTlvs,proto3" json:"unknown_tlvs,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	UnknownTlvs map[uint32][]byte `protobuf:"bytes,15,rep,name=unknown_tlvs,json=unknownTlvs,proto3" json:"unknown_tlvs,omitempty" protobuf_key:"varint,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// TLV 258 as carried in the BGP-LS Attribute, where IOS-XR puts it.
+	// link_local_id and link_remote_id above are the NLRI's own.
+	AttrLinkLocalId  uint32 `protobuf:"varint,16,opt,name=attr_link_local_id,json=attrLinkLocalId,proto3" json:"attr_link_local_id,omitempty"`
+	AttrLinkRemoteId uint32 `protobuf:"varint,17,opt,name=attr_link_remote_id,json=attrLinkRemoteId,proto3" json:"attr_link_remote_id,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *LsLink) Reset() {
@@ -1688,6 +1692,20 @@ func (x *LsLink) GetUnknownTlvs() map[uint32][]byte {
 		return x.UnknownTlvs
 	}
 	return nil
+}
+
+func (x *LsLink) GetAttrLinkLocalId() uint32 {
+	if x != nil {
+		return x.AttrLinkLocalId
+	}
+	return 0
+}
+
+func (x *LsLink) GetAttrLinkRemoteId() uint32 {
+	if x != nil {
+		return x.AttrLinkRemoteId
+	}
+	return 0
 }
 
 // LsPrefix is a Topology Prefix NLRI (RFC 9552 5.2.3) with its prefix
@@ -2398,7 +2416,13 @@ type Envelope struct {
 	//	*Envelope_Stats
 	//	*Envelope_Raw
 	//	*Envelope_Beat
-	Payload       isEnvelope_Payload `protobuf_oneof:"payload"`
+	Payload isEnvelope_Payload `protobuf_oneof:"payload"`
+	// Which of the peer's BGP sessions this is about, counted from 1 within
+	// this BMP session. It goes up when the peer goes down, so a route with a
+	// lower number than its peer's latest was sent before that and is gone:
+	// BMP sends no withdrawals for it. The same for every RIB view of a peer.
+	// 0 when the event is not about a peer.
+	PeerSession   uint32 `protobuf:"varint,16,opt,name=peer_session,json=peerSession,proto3" json:"peer_session,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2555,6 +2579,13 @@ func (x *Envelope) GetBeat() *CollectorBeat {
 		}
 	}
 	return nil
+}
+
+func (x *Envelope) GetPeerSession() uint32 {
+	if x != nil {
+		return x.PeerSession
+	}
+	return 0
 }
 
 type isEnvelope_Payload interface {
@@ -2730,7 +2761,7 @@ const file_vantage_v1_vantage_proto_rawDesc = "" +
 	"\funknown_tlvs\x18\f \x03(\v2#.vantage.v1.LsNode.UnknownTlvsEntryR\vunknownTlvs\x1a>\n" +
 	"\x10UnknownTlvsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\fR\x05value:\x028\x01\"\xa2\x05\n" +
+	"\x05value\x18\x02 \x01(\fR\x05value:\x028\x01\"\xfe\x05\n" +
 	"\x06LsLink\x12\x1a\n" +
 	"\bprotocol\x18\x01 \x01(\rR\bprotocol\x12\x1e\n" +
 	"\n" +
@@ -2752,7 +2783,9 @@ const file_vantage_v1_vantage_proto_rawDesc = "" +
 	"\vadmin_group\x18\r \x01(\rR\n" +
 	"adminGroup\x12#\n" +
 	"\rmax_bandwidth\x18\x0e \x01(\x02R\fmaxBandwidth\x12F\n" +
-	"\funknown_tlvs\x18\x0f \x03(\v2#.vantage.v1.LsLink.UnknownTlvsEntryR\vunknownTlvs\x1a>\n" +
+	"\funknown_tlvs\x18\x0f \x03(\v2#.vantage.v1.LsLink.UnknownTlvsEntryR\vunknownTlvs\x12+\n" +
+	"\x12attr_link_local_id\x18\x10 \x01(\rR\x0fattrLinkLocalId\x12-\n" +
+	"\x13attr_link_remote_id\x18\x11 \x01(\rR\x10attrLinkRemoteId\x1a>\n" +
 	"\x10UnknownTlvsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\fR\x05value:\x028\x01\"\xc4\x04\n" +
@@ -2837,7 +2870,7 @@ const file_vantage_v1_vantage_proto_rawDesc = "" +
 	"\bmirrored\x18\x03 \x01(\bR\bmirrored\"J\n" +
 	"\rCollectorBeat\x129\n" +
 	"\n" +
-	"started_at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\tstartedAt\"\xc2\x05\n" +
+	"started_at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\tstartedAt\"\xe5\x05\n" +
 	"\bEnvelope\x12!\n" +
 	"\fcollector_id\x18\x01 \x01(\tR\vcollectorId\x12,\n" +
 	"\x06router\x18\x02 \x01(\v2\x14.vantage.v1.RouterIdR\x06router\x12&\n" +
@@ -2858,7 +2891,8 @@ const file_vantage_v1_vantage_proto_rawDesc = "" +
 	"peer_event\x18\f \x01(\v2\x15.vantage.v1.PeerEventH\x00R\tpeerEvent\x12.\n" +
 	"\x05stats\x18\r \x01(\v2\x16.vantage.v1.StatsEventH\x00R\x05stats\x12(\n" +
 	"\x03raw\x18\x0e \x01(\v2\x14.vantage.v1.RawEventH\x00R\x03raw\x12/\n" +
-	"\x04beat\x18\x0f \x01(\v2\x19.vantage.v1.CollectorBeatH\x00R\x04beatB\t\n" +
+	"\x04beat\x18\x0f \x01(\v2\x19.vantage.v1.CollectorBeatH\x00R\x04beat\x12!\n" +
+	"\fpeer_session\x18\x10 \x01(\rR\vpeerSessionB\t\n" +
 	"\apayload*\x9c\x03\n" +
 	"\tParseFlag\x12\x1a\n" +
 	"\x16PARSE_FLAG_UNSPECIFIED\x10\x00\x12$\n" +

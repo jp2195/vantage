@@ -71,6 +71,7 @@ func (s *Server) handleCollectionChurn(w http.ResponseWriter, r *http.Request) {
 	f := query.ChurnFilter{
 		Router:    p.addr("router"),
 		Peer:      p.addr("peer"),
+		PeerRD:    p.str("peer_rd"),
 		Since:     p.since(now),
 		Collector: p.str("collector"),
 		Bucket:    p.bucket(),
@@ -205,12 +206,12 @@ func (s *Server) handleCollectionChurnPeers(w http.ResponseWriter, r *http.Reque
 		s.fail(w, r, err)
 		return
 	}
-	// Grouped by the same (router, peer) identity the rows carry, and
+	// Grouped by the same (router, peer, instance) identity the rows carry, and
 	// unmapped on both sides already, so the key cannot miss the way an
 	// IPv4-mapped address makes joins miss elsewhere in this package.
-	byPeer := map[[2]string][]query.ChurnPeerActivity{}
+	byPeer := map[[3]string][]query.ChurnPeerActivity{}
 	for _, a := range activity {
-		k := [2]string{a.RouterIP.String(), a.PeerIP.String()}
+		k := [3]string{a.RouterIP.String(), a.PeerIP.String(), a.PeerRD}
 		byPeer[k] = append(byPeer[k], a)
 	}
 
@@ -226,7 +227,7 @@ func (s *Server) handleCollectionChurnPeers(w http.ResponseWriter, r *http.Reque
 	to := now.UTC()
 	s.writeJSON(w, http.StatusOK, Envelope{
 		Data: mapRows(rows, func(p query.PeerChurn) WirePeerChurn {
-			k := [2]string{p.RouterIP.String(), p.PeerIP.String()}
+			k := [3]string{p.RouterIP.String(), p.PeerIP.String(), p.PeerRD}
 			return NewWirePeerChurn(p, window, byPeer[k])
 		}),
 		Meta: Meta{
@@ -276,6 +277,7 @@ func (s *Server) churnGroupFilter(w http.ResponseWriter, r *http.Request) (query
 	f := query.ChurnFilter{
 		Router:    p.addr("router"),
 		Peer:      p.addr("peer"),
+		PeerRD:    p.str("peer_rd"),
 		Since:     p.since(now),
 		Collector: p.str("collector"),
 	}
