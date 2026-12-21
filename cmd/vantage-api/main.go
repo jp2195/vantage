@@ -49,7 +49,7 @@
 //
 // # Why the dial goes through sink
 //
-// sink.NewClickHouse rather than a clickhouse.Open here, for two things
+// sink.NewClickHouseReader rather than a clickhouse.Open here, for two things
 // neither of which is the connection. It owns the DSN redaction -- its doc
 // comment states the current guarantee -- and it owns the
 // ExpectedSchemaVersion guard, which refuses a database
@@ -198,7 +198,9 @@ func run(ctx context.Context, cfgPath string, logger *slog.Logger) error {
 		return fmt.Errorf("clickhouse_dsn: %w", err)
 	}
 
-	ch, err := sink.NewClickHouse(ctx, cfg.ClickHouseDSN)
+	ch, err := sink.NewClickHouseReader(ctx, cfg.ClickHouseDSN, sink.ReadLimits{
+		Time: cfg.QueryTimeout, Memory: cfg.MaxQueryMemory, Concurrent: cfg.MaxConcurrentQueries,
+	})
 	if err != nil {
 		return fmt.Errorf("connect clickhouse %s: %w", cfg.ClickHouseDSN, err)
 	}

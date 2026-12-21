@@ -1543,7 +1543,7 @@ func TestContractEnumsDoNotQuietlyWiden(t *testing.T) {
 		"Meta.warnings.items.code": sorted(
 			WarnSessionDumping, WarnPaginatedSmear, WarnTruncated, WarnCollectorStale),
 		"ErrorResponse.error.code": sorted(
-			ErrInvalidParam, ErrUnauthorized, ErrSessionChanged, ErrInternal),
+			ErrInvalidParam, ErrUnauthorized, ErrSessionChanged, ErrTooExpensive, ErrBusy, ErrInternal),
 		"responses.Unauthorized.headers.WWW-Authenticate.const": sorted(
 			wwwAuthenticateTheRouterSends(t)),
 		// Derived from the AuthMode constants api/config.go declares, so a

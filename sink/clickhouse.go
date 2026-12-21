@@ -7,7 +7,9 @@ package sink
 import (
 	"context"
 	"fmt"
+	"math"
 	"regexp"
+	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
@@ -76,6 +78,95 @@ var dbNameRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 //     string (lib/churl builds a literal net/url.Error), which is exactly
 //     what redact.Err recognizes structurally.
 func NewClickHouse(ctx context.Context, dsn secret.ClickHouseDSN) (*ClickHouse, error) {
+	opts, err := parseDSN(dsn)
+	if err != nil {
+		return nil, err
+	}
+	// Inserts are synchronous unless the DSN asks otherwise. ClickHouse
+	// turned async_insert on by default in 26.2, which buffers every INSERT
+	// on the server and, with the default wait_for_async_insert = 1, holds
+	// it until the buffer flushes, after its 50 to 200 ms busy timeout.
+	// Measured on 26.8.7 over twenty one-row inserts: 55 ms on average
+	// asynchronous, 1 ms synchronous. Insert issues one statement per table
+	// in turn, and the writer already batches, so the server's buffer adds
+	// only that wait. It would also make the ack depend on
+	// wait_for_async_insert, which a user profile can turn off: an INSERT
+	// that returns before its rows are written breaks Insert's contract that
+	// nil means stored. A DSN that sets async_insert itself
+	// (?async_insert=1) keeps its own choice.
+	setDefault(opts, "async_insert", 0)
+	return dial(ctx, opts)
+}
+
+// ReadLimits bounds what a reader's queries may use. The zero value of a field
+// leaves that limit to ClickHouse.
+type ReadLimits struct {
+	// Time is the longest one statement may run on the server.
+	Time time.Duration
+	// Memory is the most memory one statement may use, in bytes.
+	Memory int64
+	// Concurrent is how many statements may run at once. One past that waits
+	// up to busyWait for a turn.
+	Concurrent int
+}
+
+// busyWait is how long a reader's query waits for a connection, both for a
+// free one of its own and for the server to accept a new one.
+const busyWait = 10 * time.Second
+
+// NewClickHouseReader dials for a process that only reads: vantage-api and
+// `vantage query`. The DSN is handled as NewClickHouse handles it.
+//
+// Every statement is sent with readonly = 2, so ClickHouse refuses a write
+// whatever the user may do. A user whose profile already has readonly = 1 may
+// not change any setting, so nothing is sent for one; its Time and Memory
+// limits are its profile's to set, and only Concurrent applies.
+func NewClickHouseReader(ctx context.Context, dsn secret.ClickHouseDSN, lim ReadLimits) (*ClickHouse, error) {
+	opts, err := parseDSN(dsn)
+	if err != nil {
+		return nil, err
+	}
+	if lim.Concurrent > 0 {
+		opts.MaxOpenConns = lim.Concurrent
+		opts.MaxIdleConns = lim.Concurrent
+	}
+	if opts.DialTimeout == 0 {
+		opts.DialTimeout = busyWait
+	}
+	c, err := dial(ctx, opts)
+	if err != nil {
+		return nil, err
+	}
+	var readonly uint64
+	if err := c.conn.QueryRow(ctx, "SELECT toUInt64(getSetting('readonly'))").Scan(&readonly); err != nil {
+		c.Close()
+		return nil, fmt.Errorf("clickhouse: read the user's readonly setting: %w", err)
+	}
+	if readonly == 1 {
+		return c, nil
+	}
+	c.Close()
+	setDefault(opts, "readonly", 2)
+	if lim.Time > 0 {
+		setDefault(opts, "max_execution_time", int(math.Ceil(lim.Time.Seconds())))
+	}
+	if lim.Memory > 0 {
+		setDefault(opts, "max_memory_usage", lim.Memory)
+	}
+	return dial(ctx, opts)
+}
+
+func setDefault(opts *clickhouse.Options, name string, value any) {
+	if _, set := opts.Settings[name]; set {
+		return
+	}
+	if opts.Settings == nil {
+		opts.Settings = clickhouse.Settings{}
+	}
+	opts.Settings[name] = value
+}
+
+func parseDSN(dsn secret.ClickHouseDSN) (*clickhouse.Options, error) {
 	// The one place redact.Err cannot reach, so the driver is never given
 	// the value at all. clickhouse-go parses the "http_proxy" parameter as
 	// a URL of its own and formats the resulting *url.Error with "%s", not
@@ -113,24 +204,11 @@ func NewClickHouse(ctx context.Context, dsn secret.ClickHouseDSN) (*ClickHouse, 
 			"identifier -- name the database in the DSN path (e.g. "+
 			"clickhouse://host:9000/vantage)", db)
 	}
-	// Inserts are synchronous unless the DSN asks otherwise. ClickHouse
-	// turned async_insert on by default in 26.2, which buffers every INSERT
-	// on the server and, with the default wait_for_async_insert = 1, holds
-	// it until the buffer flushes, after its 50 to 200 ms busy timeout.
-	// Measured on 26.8.7 over twenty one-row inserts: 55 ms on average
-	// asynchronous, 1 ms synchronous. Insert issues one statement per table
-	// in turn, and the writer already batches, so the server's buffer adds
-	// only that wait. It would also make the ack depend on
-	// wait_for_async_insert, which a user profile can turn off: an INSERT
-	// that returns before its rows are written breaks Insert's contract that
-	// nil means stored. A DSN that sets async_insert itself
-	// (?async_insert=1) keeps its own choice.
-	if _, set := opts.Settings["async_insert"]; !set {
-		if opts.Settings == nil {
-			opts.Settings = clickhouse.Settings{}
-		}
-		opts.Settings["async_insert"] = 0
-	}
+	return opts, nil
+}
+
+// dial opens a connection and checks the schema version behind it.
+func dial(ctx context.Context, opts *clickhouse.Options) (*ClickHouse, error) {
 	conn, err := clickhouse.Open(opts)
 	if err != nil {
 		return nil, fmt.Errorf("clickhouse: open: %w", redact.Err(err))
@@ -143,7 +221,7 @@ func NewClickHouse(ctx context.Context, dsn secret.ClickHouseDSN) (*ClickHouse, 
 		conn.Close()
 		return nil, fmt.Errorf("clickhouse: ping: %w", redact.Err(err))
 	}
-	c := &ClickHouse{conn: conn, db: db}
+	c := &ClickHouse{conn: conn, db: opts.Auth.Database}
 	if err := c.checkSchema(ctx); err != nil {
 		conn.Close()
 		return nil, err

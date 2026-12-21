@@ -192,4 +192,32 @@ describe('App boot failure', () => {
     expect(wrapper.findComponent(BootError).exists()).toBe(false)
     expect(wrapper.findComponent(AppShell).exists()).toBe(true)
   })
+
+  // A token replaced on the daemon would otherwise leave every screen on an
+  // error, with the refused token sent again after a reload.
+  it('asks for a token again when the daemon refuses the one in use', async () => {
+    const accepted = 'tok-new'
+    vi.stubGlobal('fetch', vi.fn(async (req: Request) => {
+      const json = { headers: { 'Content-Type': 'application/json' } }
+      if (new URL(req.url).pathname === '/v1/auth/config') return new Response('{"mode":"token"}', json)
+      return req.headers.get('Authorization') === `Bearer ${accepted}`
+        ? new Response('{"data":[],"meta":{}}', json)
+        : new Response('{"error":{"code":"unauthorized","message":"no"}}', { ...json, status: 401 })
+    }))
+    sessionStorage.setItem('vantage.token', 'tok-old')
+    const wrapper = mountApp()
+    await flushPromises()
+    expect(wrapper.findComponent(AppShell).exists()).toBe(true)
+
+    await Promise.all([listRouters(), listRouters()])
+    await flushPromises()
+    expect(wrapper.findComponent(TokenPrompt).text()).toContain('refused that token')
+    expect(sessionStorage.getItem('vantage.token')).toBeNull()
+
+    await wrapper.find('input').setValue('tok-new')
+    await wrapper.find('form').trigger('submit')
+    await listRouters()
+    await flushPromises()
+    expect(wrapper.findComponent(AppShell).exists()).toBe(true)
+  })
 })

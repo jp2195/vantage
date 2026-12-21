@@ -2,6 +2,8 @@
 import { ref } from 'vue'
 import { storeCredential } from '@/api/auth'
 
+defineProps<{ rejected?: boolean }>()
+
 const token = ref('')
 const reveal = ref(false)
 const emit = defineEmits<{ (e: 'authenticated', token: string): void }>()
@@ -25,6 +27,7 @@ function submit() {
         <span class="wordmark">Vantage</span>
       </div>
       <h1>Sign in with an API token</h1>
+      <p v-if="rejected" class="rejected" role="alert">The daemon refused that token. It may be mistyped, or it may have been replaced.</p>
       <p class="lede">This deployment authenticates every request with a bearer token. Get one with:</p>
       <pre class="cmd mono">kubectl -n vantage get secret vantage-api \
   -o jsonpath='{.data.lab}' | base64 -d</pre>
@@ -93,5 +96,9 @@ h1 { margin: 4px 0 0; font: 600 var(--text-page) var(--font-ui); letter-spacing:
 }
 .reveal:hover { border-color: var(--muted-2); color: var(--ink); }
 .submit { min-height: 38px; width: 100%; }
+.rejected {
+  margin: 0; padding: 8px 12px; border-radius: var(--radius-md);
+  background: var(--warn-tint); color: var(--warn-ink); font: 400 var(--text-sm) / 1.5 var(--font-ui);
+}
 .fine { margin: 0; color: var(--muted); font: 400 var(--text-sm) var(--font-ui); }
 </style>

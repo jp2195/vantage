@@ -1437,7 +1437,7 @@ func envOr(name, fallback string) string {
 // be cleaned up.
 //
 // -dsn wins when set, and the API is used otherwise. The direct path dials
-// through sink.NewClickHouse rather than clickhouse.Open for the reason
+// through sink.NewClickHouseReader rather than clickhouse.Open for the reason
 // cmd/vantage-api does: that constructor owns the DSN redaction and the
 // schema-version check, and a CLI that skipped the latter would print
 // confident answers out of a database whose columns had moved.
@@ -1476,7 +1476,7 @@ func (f queryFlags) source(ctx context.Context) (source, func(), error) {
 		return &apiSource{base: *f.api, token: *f.token}, func() {}, nil
 	}
 	dsn := secret.NewClickHouseDSN(*f.dsn)
-	ch, err := sink.NewClickHouse(ctx, dsn)
+	ch, err := sink.NewClickHouseReader(ctx, dsn, sink.ReadLimits{})
 	if err != nil {
 		return nil, nil, fmt.Errorf("connect clickhouse %s: %w", dsn, err)
 	}

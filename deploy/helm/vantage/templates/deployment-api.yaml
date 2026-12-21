@@ -125,7 +125,7 @@ spec:
             - name: CH_USER
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "vantage.clickhouseSecret" . }}
+                  name: {{ include "vantage.apiClickhouseSecret" . }}
                   key: username
             {{- range .Values.api.tokens }}
             - name: TOKEN_{{ .name | upper }}
@@ -191,7 +191,7 @@ spec:
           emptyDir: {}
         - name: clickhouse-auth
           secret:
-            secretName: {{ include "vantage.clickhouseSecret" . }}
+            secretName: {{ include "vantage.apiClickhouseSecret" . }}
             # Only the password: the username is already in the DSN.
             items:
               - key: password

@@ -197,7 +197,7 @@ func NewServer(q *query.Q, cfg Config, logger *slog.Logger) (*Server, error) {
 			public[rt.pattern] = true
 		}
 	}
-	h := uiFallback(gate(public, auth, mux))
+	h := uiFallback(gate(public, auth, limitTime(cfg.QueryTimeout, mux)))
 	if cfg.Auth.Mode == AuthModeNone {
 		h = hostCheck(cfg.AllowedHosts, h)
 	}
