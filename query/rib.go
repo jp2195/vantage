@@ -567,12 +567,25 @@ func ribScopeText(rib string) string {
 // doc comment gives: peer_current has no TTL, so a walk can still pin to a
 // long-lived session after peer_events' own retention would have expired
 // the rows that first established it.
-const ribPinSQL = `
-SELECT collector_id, max(session_id) AS sid
-FROM %[1]s.peer_current
-WHERE router_ip = toIPv6(?)
-GROUP BY collector_id
-ORDER BY collector_id`
+//
+// live is whether that session can still be receiving routes: its collector
+// has not restarted since and has been heard within the stale threshold, the
+// two conditions liveStateSQL applies to a peer.
+const ribPinSQL = "WITH " + liveCTE + `
+SELECT cur.collector_id, cur.sid,
+       toUInt8(NOT (` + epochLostExpr + ` OR ` + beatStaleExpr + `)) AS live
+FROM (
+    SELECT c.collector_id AS collector_id, c.sid AS sid,
+           toUnixTimestamp64Nano(l.epoch_at) AS epoch_ns, l.last_beat AS last_beat
+    FROM (
+        SELECT collector_id, max(session_id) AS sid
+        FROM %[1]s.peer_current
+        WHERE router_ip = toIPv6(?)
+        GROUP BY collector_id
+    ) c
+    INNER JOIN live l ON l.collector_id = c.collector_id
+) cur
+ORDER BY cur.collector_id`
 
 // ribSessionSQL is one pinned collector's current session for one router: the
 // same question ribPinSQL asks, narrowed to the collector already pinned, and
@@ -597,6 +610,11 @@ WHERE collector_id = ? AND router_ip = toIPv6(?)`
 // ribPin resolves the (collector, session) a fresh walk over router pins
 // itself to. An empty collector with a nil error means the router has no
 // session on record at all.
+//
+// A collector whose view of the router has ended -- it restarted, or has not
+// been heard from -- does not count while another's has not: replacing a
+// collector would otherwise break every walk of its routers until its rows
+// were purged.
 //
 // A router two collectors are both watching is refused rather than resolved,
 // and that is the point of returning an error here instead of picking one.
@@ -630,19 +648,25 @@ func (q *Q) ribPin(ctx context.Context, router netip.Addr) (string, uint64, erro
 	}
 	defer rows.Close()
 
-	var collectors []string
-	var sids []uint64
+	var collectors, liveCollectors []string
+	var sids, liveSIDs []uint64
 	for rows.Next() {
 		var c string
 		var sid uint64
-		if err := rows.Scan(&c, &sid); err != nil {
+		var live uint8
+		if err := rows.Scan(&c, &sid, &live); err != nil {
 			return "", 0, fmt.Errorf("scan rib walk session: %w", err)
 		}
-		collectors = append(collectors, c)
-		sids = append(sids, sid)
+		collectors, sids = append(collectors, c), append(sids, sid)
+		if live != 0 {
+			liveCollectors, liveSIDs = append(liveCollectors, c), append(liveSIDs, sid)
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return "", 0, fmt.Errorf("resolve rib walk session: %w", err)
+	}
+	if len(liveCollectors) > 0 {
+		collectors, sids = liveCollectors, liveSIDs
 	}
 	switch len(collectors) {
 	case 0:
@@ -708,6 +732,26 @@ func (q *Q) RIBStart(ctx context.Context, scope RIBScope, collector string) (*RI
 		Collector: collector, SessionID: sid,
 		Router: scope.Router, Peer: scope.Peer, PeerRD: scope.PeerRD, RIB: scope.RIB,
 	}, nil
+}
+
+// PinTo is the cursor a page of a walk that names a collector starts from: cur
+// itself on a later page, or the collector's own start on the first. A cursor
+// already carries the collector it was issued for, so naming another beside it
+// is a contradiction, refused rather than settled in favor of either.
+func (q *Q) PinTo(ctx context.Context, scope RIBScope, cur *RIBCursor, collector string) (*RIBCursor, error) {
+	if collector == "" || cur != nil && cur.Collector == collector {
+		return cur, nil
+	}
+	if cur != nil {
+		// Neither name is quoted: both are the caller's text, a cursor being
+		// opaque but not signed.
+		return nil, fmt.Errorf("%w: collector= contradicts this cursor, which "+
+			"is paging a different collector's walk -- a cursor already carries "+
+			"the collector it was issued for, so drop collector= to continue "+
+			"this walk or drop the cursor to start the named collector's walk "+
+			"from the beginning", ErrBadFilter)
+	}
+	return q.RIBStart(ctx, scope, collector)
 }
 
 // ribCurrentSession reports what collector currently considers router's

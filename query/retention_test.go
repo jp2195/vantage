@@ -311,7 +311,7 @@ func TestStateOlderThanRetentionIsStillCurrent(t *testing.T) {
 				p.PeerIP, p.State, p.DumpStates["ipv4u"], peer)
 		}
 		// A stable peer's route count is its live routes, all of which are
-		// older than retention: route_counts must count them from
+		// older than retention: the route count must read them from
 		// route_unicast_current.
 		if p.Routes != len(live) {
 			t.Errorf("peer Routes = %d, want %d, its live unicast routes", p.Routes, len(live))

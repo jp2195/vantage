@@ -24,8 +24,9 @@
 // argMax is not, on its own, sufficient for a count. Resolving a route
 // key's newest observation still leaves two byte-identical rows sitting in
 // the table until the next merge, and a naive count() over them is 2 when
-// the route is 1. Peer.Routes reaches uniqExact for exactly this reason --
-// see peersSQL's own doc comment on route_counts, and
+// the route is 1. Peer.Routes, which counts every route of every peer on a
+// call the UI polls, is the one exception that reads its table FINAL -- see
+// peersSQL's own doc comment, and
 // TestRouteCountsAreCorrectWithUnmergedDuplicatesPresent, which defeats
 // merges outright to keep this hazard from being silently fixed out from
 // under the test that guards it.
@@ -136,7 +137,7 @@ func New(conn driver.Conn, db string) (*Q, error) {
 // landed in a router's current session instead.
 //
 // peerUpCTE (below) is the peer-level fact routesSQL, vpnRoutesSQL and
-// peersSQL's own route_counts join test route liveness against instead of
+// peersSQL's own route count test route liveness against instead of
 // peer_state, for exactly this reason. It is a second, narrower CTE beside
 // peer_state -- not a re-key of it: peer_state itself, and Peers' own
 // one-row-per-(router, peer, rib) output, are unchanged. One consequence of
@@ -257,7 +258,7 @@ peer_state AS (
 
 // peerUpCTE resolves each (router, peer)'s current-session BGP state --
 // independent of rib -- the peer-level fact routesSQL, vpnRoutesSQL and
-// peersSQL's own route_counts join test route liveness against, rather than
+// peersSQL's own route count test route liveness against, rather than
 // peer_state's own per-(router, peer, rib) view. See peerStateCTE's own doc
 // comment for the fuller account of why joining a route to peer_state ON rib
 // is the wrong question to ask: a route observed under a rib peer_events has
@@ -492,7 +493,7 @@ const dumpStateExpr = `multiIf(
 // alternative -- one of two adjacent, identically-shaped LEFT JOIN reads
 // guarded and the other bare -- makes a reader work out which of the two
 // can go null and why, every time either line is touched. See peersSQL's
-// own doc comment for the same bargain applied to route_counts.n, where the
+// own doc comment for the same bargain applied to dump_map.routes, where the
 // guard is not a no-op.
 //
 // A family is ABSENT from the map, not present as "unknown": a session that

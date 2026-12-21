@@ -80,6 +80,9 @@ type LSNodeFilter struct {
 	// PeerRD narrows Peer to one routing instance; see RIBScope.PeerRD.
 	PeerRD string
 	RIB    string
+	// Collector keeps the answer to one collector's view of a router that
+	// more than one watches, and is what a walk of such a router needs.
+	Collector string
 
 	Protocol uint8
 	Area     *uint32
@@ -175,6 +178,7 @@ func (f LSNodeFilter) predicates() (*filters, error) {
 	fl.eqAddr("n.peer_ip", f.Peer)
 	fl.eqPeerRD("n.peer_rd", f.PeerRD)
 	fl.eqNonEmpty("n.rib", f.RIB)
+	fl.eqNonEmpty("n.collector_id", f.Collector)
 	if f.Protocol != 0 {
 		fl.eq("n.protocol", f.Protocol)
 	}
@@ -208,6 +212,9 @@ type LSPrefixFilter struct {
 	// PeerRD narrows Peer to one routing instance; see RIBScope.PeerRD.
 	PeerRD string
 	RIB    string
+	// Collector keeps the answer to one collector's view of a router that
+	// more than one watches, and is what a walk of such a router needs.
+	Collector string
 
 	Protocol uint8
 	Area     *uint32
@@ -311,6 +318,7 @@ func (f LSPrefixFilter) predicates() (*filters, error) {
 	fl.eqAddr("p.peer_ip", f.Peer)
 	fl.eqPeerRD("p.peer_rd", f.PeerRD)
 	fl.eqNonEmpty("p.rib", f.RIB)
+	fl.eqNonEmpty("p.collector_id", f.Collector)
 	if f.Protocol != 0 {
 		fl.eq("p.protocol", f.Protocol)
 	}
@@ -367,6 +375,9 @@ type LSLinkFilter struct {
 	// PeerRD narrows Peer to one routing instance; see RIBScope.PeerRD.
 	PeerRD string
 	RIB    string
+	// Collector keeps the answer to one collector's view of a router that
+	// more than one watches, and is what a walk of such a router needs.
+	Collector string
 
 	Protocol   uint8
 	Area       *uint32
@@ -464,6 +475,7 @@ func (f LSLinkFilter) predicates() (*filters, error) {
 	fl.eqAddr("l.peer_ip", f.Peer)
 	fl.eqPeerRD("l.peer_rd", f.PeerRD)
 	fl.eqNonEmpty("l.rib", f.RIB)
+	fl.eqNonEmpty("l.collector_id", f.Collector)
 	if f.Protocol != 0 {
 		fl.eq("l.protocol", f.Protocol)
 	}

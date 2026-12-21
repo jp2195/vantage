@@ -776,7 +776,7 @@ type PeerLocRIB struct {
 // back as that type's zero value with no coalesce required -- and 0 is
 // exactly Reported, Archived and HasStat's own "this side has nothing to
 // say" meaning. coalesce is applied anyway, matching peersSQL's own
-// `coalesce(route_counts.n, 0)`: the guard costs nothing today and keeps the
+// `coalesce(dump_map.routes, 0)`: the guard costs nothing today and keeps the
 // answer correct if join_use_nulls is ever turned on, rather than this
 // package depending on a setting it does not control.
 //

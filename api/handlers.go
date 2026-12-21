@@ -1296,18 +1296,26 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 		Peer:   p.addr("peer"),
 		PeerRD: p.str("peer_rd"),
 		RIB:    p.rib(),
+		Limit:  p.limit(s.cfg),
 	}
 	if p.err != nil {
 		s.badParam(w, p.err)
 		return
 	}
-	rows, err := s.q.RouteHistory(r.Context(), f)
+	rows, total, err := rowsAndTotal(r.Context(),
+		func(ctx context.Context) ([]query.HistoryEvent, error) { return s.q.RouteHistory(ctx, f) },
+		func(ctx context.Context) (uint64, error) { return s.q.CountRouteHistory(ctx, f) })
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
+	meta := Meta{TotalMatched: &total, Warnings: Warnings{}}
+	if total > uint64(len(rows)) {
+		meta.Warnings = append(meta.Warnings, truncatedWarning(total, len(rows)))
+	}
 	s.writeJSON(w, http.StatusOK, Envelope{
 		Data: mapRows(rows, NewWireHistoryEvent),
+		Meta: meta,
 	})
 }
 
@@ -1636,41 +1644,14 @@ func ribPage[T, W any](
 		return
 	}
 
-	// collector= answers ribPin's "monitored by N collectors" refusal, which
-	// a caller cannot otherwise answer over HTTP: query has always taken the
-	// pin as a cursor carrying (collector, session) with an empty Last, and
-	// no query string could express one. Until this existed, the web UI's
-	// Routes screen was unusable on every dual-homed router.
-	//
-	// It is resolved into that same cursor rather than plumbed down beside
-	// it, so there is ONE pinning mechanism rather than two that could
-	// disagree about which collector a page belongs to.
-	//
-	// A cursor already carries the pin, so the two together are either
-	// redundant or contradictory, and a contradiction must not be resolved
-	// silently in favor of either one -- paging a walk under a collector
-	// the caller has since changed its mind about would answer a different
-	// question from the one the cursor's position came from.
-	if collector != "" {
-		if cur != nil {
-			if cur.Collector != collector {
-				// Neither name is quoted: collector= is the caller's text,
-				// and so is the cursor's, which is opaque but not signed.
-				s.badParam(w, fmt.Errorf("%w: collector= contradicts this cursor, which "+
-					"is paging a different collector's walk -- a cursor already carries "+
-					"the collector it was issued for, so drop collector= to continue "+
-					"this walk or drop the cursor to start the named collector's walk "+
-					"from the beginning", query.ErrBadFilter))
-				return
-			}
-		} else {
-			start, err := s.q.RIBStart(r.Context(), scope, collector)
-			if err != nil {
-				s.fail(w, r, err)
-				return
-			}
-			cur = start
-		}
+	// collector= answers ribPin's "monitored by N collectors" refusal. It is
+	// resolved into the cursor every walk is pinned by rather than plumbed
+	// down beside it, so there is one pinning mechanism; see PinTo for what a
+	// collector that contradicts the cursor gets.
+	cur, err := s.q.PinTo(r.Context(), scope, cur, collector)
+	if err != nil {
+		s.fail(w, r, err)
+		return
 	}
 
 	rows, next, err := page(r.Context(), scope, cur, limit)
@@ -1841,23 +1822,19 @@ func (s *Server) handleLSNodes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f := query.LSNodeFilter{
-		Router:   router,
-		Peer:     peer,
-		PeerRD:   p.str("peer_rd"),
-		RIB:      p.rib(),
-		Protocol: p.protocol(),
-		Area:     p.optU32("area"),
-		ASN:      p.optU32("asn"),
-		NodeKey:  p.optU64("node"),
-		State:    p.lsState(),
+		Router:    router,
+		Peer:      peer,
+		PeerRD:    p.str("peer_rd"),
+		RIB:       p.rib(),
+		Collector: p.str("collector"),
+		Protocol:  p.protocol(),
+		Area:      p.optU32("area"),
+		ASN:       p.optU32("asn"),
+		NodeKey:   p.optU64("node"),
+		State:     p.lsState(),
 	}
 	paginate := scoped && (cur != nil || f.Narrowing() == "")
-	if paginate {
-		f.Cursor = cur
-		f.Limit = p.lsLimit(s.cfg)
-	} else {
-		f.Limit = p.lsLimit(s.cfg)
-	}
+	f.Cursor, f.Limit = cur, p.lsLimit(s.cfg)
 	if p.err != nil {
 		s.badParam(w, p.err)
 		return
@@ -1931,6 +1908,7 @@ func (s *Server) handleLSLinks(w http.ResponseWriter, r *http.Request) {
 		Peer:       peer,
 		PeerRD:     p.str("peer_rd"),
 		RIB:        p.rib(),
+		Collector:  p.str("collector"),
 		Protocol:   p.protocol(),
 		Area:       p.optU32("area"),
 		ASN:        p.optU32("asn"),
@@ -1939,12 +1917,7 @@ func (s *Server) handleLSLinks(w http.ResponseWriter, r *http.Request) {
 		State:      p.lsState(),
 	}
 	paginate := scoped && (cur != nil || f.Narrowing() == "")
-	if paginate {
-		f.Cursor = cur
-		f.Limit = p.lsLimit(s.cfg)
-	} else {
-		f.Limit = p.lsLimit(s.cfg)
-	}
+	f.Cursor, f.Limit = cur, p.lsLimit(s.cfg)
 	if p.err != nil {
 		s.badParam(w, p.err)
 		return
@@ -2015,25 +1988,21 @@ func (s *Server) handleLSPrefixes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f := query.LSPrefixFilter{
-		Router:   router,
-		Peer:     peer,
-		PeerRD:   p.str("peer_rd"),
-		RIB:      p.rib(),
-		Protocol: p.protocol(),
-		Area:     p.optU32("area"),
-		ASN:      p.optU32("asn"),
-		NodeKey:  p.optU64("node"),
-		Prefix:   p.str("prefix"),
-		Covers:   p.covers(),
-		State:    p.lsState(),
+		Router:    router,
+		Peer:      peer,
+		PeerRD:    p.str("peer_rd"),
+		RIB:       p.rib(),
+		Collector: p.str("collector"),
+		Protocol:  p.protocol(),
+		Area:      p.optU32("area"),
+		ASN:       p.optU32("asn"),
+		NodeKey:   p.optU64("node"),
+		Prefix:    p.str("prefix"),
+		Covers:    p.covers(),
+		State:     p.lsState(),
 	}
 	paginate := scoped && (cur != nil || f.Narrowing() == "")
-	if paginate {
-		f.Cursor = cur
-		f.Limit = p.lsLimit(s.cfg)
-	} else {
-		f.Limit = p.lsLimit(s.cfg)
-	}
+	f.Cursor, f.Limit = cur, p.lsLimit(s.cfg)
 	if p.err != nil {
 		s.badParam(w, p.err)
 		return

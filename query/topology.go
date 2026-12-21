@@ -11,7 +11,7 @@ import (
 //
 // Routes counts ROUTE IDENTITIES that traverse this AS, never path
 // positions: a route whose path prepends the same ASN three times traverses
-// it once. See topologyNodesSQL for the arrayDistinct that makes that true.
+// it once. See topologyGraphSQL for the arrayDistinct that makes that true.
 //
 // Origin and Transit are not exclusive and are not an enum. One AS is
 // routinely the last hop of one route and the middle of another, and the
@@ -296,94 +296,62 @@ func topologyCTE(db, table string, key []string, where, having string) string {
 		routeKeyTuple(key))
 }
 
-// topologyEdgesSQL turns each route's live path into the adjacencies it
-// asserts and aggregates them across the scope.
+// topologyGraphSQL reads latest once and returns the whole graph as tagged
+// rows: kind 0 is the population the graph describes, 1 a node (its ASN in
+// src), 2 an edge. One read is what keeps the three parts one snapshot, so no
+// node or edge describes a route the total does not count, and it is a third
+// of the cost of asking for them separately: on a wide scope latest reads
+// every row of two tables.
 //
-// range(1, length(path)) is [1 .. length-1], so the pairs are (p[1],p[2]) up
-// to (p[n-1],p[n]) and a one-hop path yields none -- which is correct, and is
-// why nodes are not derived from this list (see topologyNodesSQL).
+// Every count is uniqExact(route_key), route identities rather than rows, so a
+// route two collectors both carry counts once.
 //
-// arrayFilter drops the pairs whose two halves are equal, and arrayDistinct
-// then counts each adjacency once per route. Both exist for AS PATH
-// PREPENDING, which is the most common thing a network does to its own
-// announcements and which the live archive cannot show: measured 2026-09-11,
-// ZERO of its 8,611 route_unicast, 6,907 route_vpn and 904 route_evpn rows
-// carry a repeated ASN anywhere in as_path, so this whole class is invisible
-// to any measurement taken against it, in every family. A path of
-// `65050 65051 65051 65052` yields the consecutive pair (65051, 65051), and
-// an AS does not peer with itself -- drawing that pair puts a self-loop on
-// the canvas describing the prepend rather than the network. arrayDistinct is
-// the second half of the same correction: without it that route would be
-// counted twice on any adjacency its path repeats, and `routes` is defined as
-// route identities.
+// Edges are the consecutive pairs of a path: range(1, length(path)) is
+// [1 .. length-1], so a one-hop path yields none. Nodes come from the path
+// itself and not from the edges for that reason; an origin-only answer would
+// otherwise be empty.
 //
-// This SELECT is shared by all three families, so the rule is too, and that
-// is the point rather than a convenience: a `routes` that meant route
-// identities for unicast and path positions for VPN would be one number with
-// two meanings inside a single /v1/topology response, and nothing in the
-// Graph type would say so. TestTopologyUnicastIgnoresPathPrepending,
-// TestTopologyVPNIgnoresPathPrepending and
-// TestTopologyEVPNIgnoresPathPrepending are the three fixtures; not one of
-// them could be drawn from real data, which is exactly why each had to be
-// manufactured.
+// arrayFilter drops a pair whose halves are equal and arrayDistinct counts
+// each AS and adjacency once per route, both because of AS PATH PREPENDING.
+// `65050 65051 65051 65052` holds the pair (65051, 65051), and an AS does not
+// peer with itself; without arrayDistinct that route would count twice for
+// each AS or adjacency its path repeats.
+// TestTopologyUnicastIgnoresPathPrepending and its VPN and EVPN siblings hold
+// this for all three families, which share this text.
 //
-// countIf(live_is_withdraw = 0) is the live half of the pair, counted rather
-// than filtered -- see ASEdge.
-const topologyEdgesSQL = `
-SELECT e.1 AS src, e.2 AS dst,
-       uniqExact(route_key)                               AS routes,
-       uniqExactIf(route_key, live_is_withdraw = 0)       AS live_routes,
-       min(first_seen)                                    AS first_seen
-FROM (SELECT live_is_withdraw, first_seen, route_key,
-             arrayJoin(arrayDistinct(arrayFilter(p -> p.1 != p.2,
-                 arrayMap(i -> (live_as_path[i], live_as_path[i + 1]),
-                          range(1, length(live_as_path)))))) AS e
+// live_routes is counted rather than filtered -- see ASEdge. origin and
+// transit are each computed against the path's last AS rather than one being
+// the negation of the other after aggregation, because one AS can be both
+// across different routes. [-1] is safe here: latest has excluded the empty
+// path, for which ClickHouse returns 0.
+//
+// The leading newline is load-bearing: the CTE text ends with `)`.
+const topologyGraphSQL = `
+SELECT part.1 AS kind, part.2 AS src, part.3 AS dst,
+       uniqExact(route_key)                                       AS routes,
+       uniqExactIf(route_key, live_is_withdraw = 0)               AS live_routes,
+       max(kind = 1 AND part.2 = live_as_path[-1])                AS origin,
+       max(kind = 1 AND part.2 != live_as_path[-1])               AS transit,
+       max(kind = 1 AND part.2 = peer_asn)                        AS peer,
+       min(first_seen)                                            AS first_seen
+FROM (SELECT live_as_path, live_is_withdraw, first_seen, peer_asn, route_key,
+             arrayJoin(arrayConcat(
+                 [(toUInt8(0), toUInt32(0), toUInt32(0))],
+                 arrayMap(n -> (toUInt8(1), n, toUInt32(0)), arrayDistinct(live_as_path)),
+                 arrayMap(e -> (toUInt8(2), e.1, e.2),
+                     arrayDistinct(arrayFilter(e -> e.1 != e.2,
+                         arrayMap(i -> (live_as_path[i], live_as_path[i + 1]),
+                                  range(1, length(live_as_path)))))))) AS part
       FROM latest)
-GROUP BY src, dst
-ORDER BY routes DESC, src, dst`
+GROUP BY kind, src, dst
+ORDER BY kind, routes DESC, src, dst`
 
-// topologyNodesSQL reads the paths directly rather than deriving nodes from
-// topologyEdgesSQL's output, and that is not a missed simplification: a
-// one-hop path contributes a node and NO edge, so a graph assembled from the
-// edge list would report an origin-only answer as nothing at all.
-//
-// arrayDistinct is here for topologyEdgesSQL's reason -- a prepended ASN is
-// one route traversing one AS, not two -- and, like that one, it is shared by
-// all three families rather than repeated per family.
-//
-// is_origin and is_transit are both computed against live_as_path[-1] rather
-// than one being the negation of the other after aggregation, because an AS
-// can be both across different routes and the flags are a set, not an enum.
-// The subscript is safe here where it is not in originASN: `HAVING
-// length(live_as_path) > 0` has already excluded the empty path, so [-1]
-// cannot be the 0 that ClickHouse returns for an out-of-range subscript.
-const topologyNodesSQL = `
-SELECT asn,
-       uniqExact(route_key)     AS routes,
-       maxIf(1, is_origin)  = 1 AS origin,
-       maxIf(1, is_transit) = 1 AS transit,
-       maxIf(1, is_peer)    = 1 AS peer,
-       min(first_seen)          AS first_seen
-FROM (SELECT first_seen, peer_asn, live_as_path, route_key,
-             arrayJoin(arrayDistinct(live_as_path)) AS asn,
-             asn =  live_as_path[-1] AS is_origin,
-             asn != live_as_path[-1] AS is_transit,
-             asn =  peer_asn         AS is_peer
-      FROM latest)
-GROUP BY asn
-ORDER BY routes DESC, asn`
-
-// topologyRoutesSQL counts the route identities the scope matched, which is
-// the population the graph describes. It counts `latest`'s own rows -- one
-// per live route key -- for CountRoutes' reason: a bare count over the route
-// table would count raw observations instead, inflated by every superseded
-// row argMax discards and by the ReplacingMergeTree duplicates this package
-// never reads FINAL to collapse.
-//
-// The leading newline is load-bearing: the CTE text ends with `)`, and
-// `)SELECT` is not a statement.
-const topologyRoutesSQL = `
-SELECT uniqExact(route_key) FROM latest`
+// The kinds topologyGraphSQL tags its rows with.
+const (
+	graphTotal = 0
+	graphNode  = 1
+	graphEdge  = 2
+)
 
 // topologyPredicates renders rf the way RouteFilter.predicates does, with
 // exactly ONE rule changed: the exact-prefix predicate is rendered only when
@@ -423,6 +391,7 @@ func (rf RouteFilter) topologyPredicates() *filters {
 	f.eqNonEmpty("r.family", rf.Family)
 	f.eqAddr("r.router_ip", rf.Router)
 	f.eqAddr("r.peer_ip", rf.Peer)
+	f.eqPeerRD("r.peer_rd", rf.PeerRD)
 	f.eqNonEmpty("r.rib", rf.RIB)
 	f.wideASN(rf.OriginASN, rf.ThroughASN)
 	if rf.Community != "" {
@@ -588,58 +557,41 @@ func (q *Q) TopologyEVPN(ctx context.Context, f EVPNRouteFilter) (Graph, error) 
 	return q.graph(ctx, cte, w.values())
 }
 
-// graph runs one family's CTE under the three SELECTs and assembles the
+// graph runs one family's CTE under topologyGraphSQL and assembles the
 // result. It takes the rendered CTE rather than a filter because the three
 // families' filters are three different types with three different
 // identities -- what they share is the shape of the answer, which is this.
-//
-// Three statements over one CTE text, rather than three hand-kept-in-sync
-// copies of the scope: the edges, the nodes and the population are by
-// construction describing the same set of routes. They are three round trips
-// and not one snapshot, which is a real limit -- a route withdrawn between
-// the edge read and the node read would leave a node with no edge -- and it
-// is the same limit /v1/routes and CountRoutes already run concurrently under
-// at the handler. A UNION would not fix it either, since the three SELECTs
-// have three different column types.
 func (q *Q) graph(ctx context.Context, cte string, args []any) (Graph, error) {
 	// Non-nil even when the scope matches nothing: see Graph.
 	g := Graph{Nodes: []ASNode{}, Edges: []ASEdge{}}
 
-	edges, err := q.conn.Query(ctx, cte+topologyEdgesSQL, args...)
+	rows, err := q.conn.Query(ctx, cte+topologyGraphSQL, args...)
 	if err != nil {
-		return Graph{}, fmt.Errorf("query topology edges: %w", err)
+		return Graph{}, fmt.Errorf("query topology: %w", err)
 	}
-	defer edges.Close()
-	for edges.Next() {
-		var e ASEdge
-		if err := edges.Scan(&e.Src, &e.Dst, &e.Routes, &e.LiveRoutes, &e.FirstSeen); err != nil {
-			return Graph{}, fmt.Errorf("scan topology edge: %w", err)
+	defer rows.Close()
+	for rows.Next() {
+		var kind, origin, transit, peer uint8
+		var src, dst uint32
+		var routes, live uint64
+		var firstSeen time.Time
+		if err := rows.Scan(&kind, &src, &dst, &routes, &live,
+			&origin, &transit, &peer, &firstSeen); err != nil {
+			return Graph{}, fmt.Errorf("scan topology: %w", err)
 		}
-		g.Edges = append(g.Edges, e)
-	}
-	if err := edges.Err(); err != nil {
-		return Graph{}, fmt.Errorf("read topology edges: %w", err)
-	}
-
-	nodes, err := q.conn.Query(ctx, cte+topologyNodesSQL, args...)
-	if err != nil {
-		return Graph{}, fmt.Errorf("query topology nodes: %w", err)
-	}
-	defer nodes.Close()
-	for nodes.Next() {
-		var n ASNode
-		if err := nodes.Scan(&n.ASN, &n.Routes, &n.Origin, &n.Transit, &n.Peer,
-			&n.FirstSeen); err != nil {
-			return Graph{}, fmt.Errorf("scan topology node: %w", err)
+		switch kind {
+		case graphTotal:
+			g.Routes = routes
+		case graphNode:
+			g.Nodes = append(g.Nodes, ASNode{ASN: src, Routes: routes, Origin: origin != 0,
+				Transit: transit != 0, Peer: peer != 0, FirstSeen: firstSeen})
+		case graphEdge:
+			g.Edges = append(g.Edges, ASEdge{Src: src, Dst: dst, Routes: routes,
+				LiveRoutes: live, FirstSeen: firstSeen})
 		}
-		g.Nodes = append(g.Nodes, n)
 	}
-	if err := nodes.Err(); err != nil {
-		return Graph{}, fmt.Errorf("read topology nodes: %w", err)
-	}
-
-	if err := q.conn.QueryRow(ctx, cte+topologyRoutesSQL, args...).Scan(&g.Routes); err != nil {
-		return Graph{}, fmt.Errorf("count topology routes: %w", err)
+	if err := rows.Err(); err != nil {
+		return Graph{}, fmt.Errorf("read topology: %w", err)
 	}
 	return g, nil
 }
