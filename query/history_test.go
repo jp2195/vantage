@@ -450,18 +450,20 @@ func TestRouteHistoryRequiresAPrefix(t *testing.T) {
 
 // TestRouteHistoryRejectsARibThatIsNotAnEnumMember is the history counterpart
 // to TestRoutesRejectsARibThatIsNotAnEnumMember, and it exists for the same
-// reason: rib is an Enum8, so ClickHouse raises on a member the contract does
-// not define, and an error is a far better answer than the empty result a
-// caller cannot tell from "this prefix was never seen under that rib".
+// reason: an error is a far better answer than the empty result a caller
+// cannot tell from "this prefix was never seen under that rib". ClickHouse
+// does not raise on this statement's unknown enum member even where it
+// raised on Routes', so the refusal has to be checkRIB's.
 func TestRouteHistoryRejectsARibThatIsNotAnEnumMember(t *testing.T) {
 	ctx := t.Context()
 	q := requireQuery(t, ctx)
 
 	if _, err := q.RouteHistory(ctx, HistoryFilter{
 		Prefix: historyFixtureFlapPrefix, RIB: "in_pre_but_misspelled",
-	}); err == nil {
-		t.Error("RouteHistory accepted a rib that is not one of the enum's five " +
-			"members; an unknown rib must fail loudly rather than match nothing")
+	}); !errors.Is(err, ErrBadFilter) {
+		t.Errorf("RouteHistory accepted a rib that is not one of the enum's five "+
+			"members; an unknown rib must fail loudly rather than match nothing: "+
+			"error = %v, want one wrapping ErrBadFilter", err)
 	}
 }
 

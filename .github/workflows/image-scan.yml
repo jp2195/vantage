@@ -58,7 +58,7 @@ jobs:
       - uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
           image: scan/vantage-${{ matrix.component }}:${{ github.sha }}
-          grype-version: v0.119.0
+          grype-version: v0.122.1
           only-fixed: true
           severity-cutoff: high
           fail-build: true

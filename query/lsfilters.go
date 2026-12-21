@@ -161,6 +161,9 @@ func (f LSNodeFilter) Narrowing() string { return f.narrowing() }
 // at the top, before any other predicate is built, so a rejected filter
 // never renders a single placeholder.
 func (f LSNodeFilter) predicates() (*filters, error) {
+	if err := checkRIB(f.RIB); err != nil {
+		return nil, err
+	}
 	state, err := f.State.predicate()
 	if err != nil {
 		return nil, err
@@ -288,6 +291,9 @@ func (f LSPrefixFilter) Narrowing() string { return f.narrowing() }
 // like the prefix being nowhere in the fleet. LSState.predicate refuses a
 // state this package does not recognize, for lsNodesSQL's own reason.
 func (f LSPrefixFilter) predicates() (*filters, error) {
+	if err := checkRIB(f.RIB); err != nil {
+		return nil, err
+	}
 	if err := checkCovers("/v1/ls/prefixes", f.Prefix, f.Covers); err != nil {
 		return nil, err
 	}
@@ -438,6 +444,9 @@ func (f LSLinkFilter) Narrowing() string { return f.narrowing() }
 // filtering on the same identity ls_nodes' own node_key carries, which is
 // what makes LSNode.NodeKey a value a caller can hand straight back here.
 func (f LSLinkFilter) predicates() (*filters, error) {
+	if err := checkRIB(f.RIB); err != nil {
+		return nil, err
+	}
 	state, err := f.State.predicate()
 	if err != nil {
 		return nil, err

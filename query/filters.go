@@ -209,15 +209,13 @@ func (f *filters) orEq(colA, colB string, v any) {
 // rib is the case this was written for, and it is exactly the right shape:
 // rib is an Enum8 whose five members are all non-empty (see schema.sql), so
 // "" is not a value any row can hold and can only mean "the caller did not
-// ask". A rib that is non-empty but not one of the five is left for
-// ClickHouse to reject -- an unknown enum element raises rather than
-// silently matching nothing, which is the loud failure this package wants
-// for a value the HTTP layer was supposed to have validated against the
-// same contract (api/openapi.yaml's own rib parameter, whose enum lists
-// those five).
+// ask". A rib that is non-empty but not one of the five never reaches this
+// function: checkRIB refuses it first, because ClickHouse no longer raises
+// on an unknown enum element and would answer it with an empty result (see
+// checkRIB).
 //
-// family, rd and VPNRouteFilter's own prefix take the same rendering and
-// only one of them inherits that last property. rd is a plain String whose
+// family, rd and VPNRouteFilter's own prefix take the same rendering. rd is
+// a plain String whose
 // "" is a REAL value lu4 rows carry, so filtering on it can never select
 // the RD-less family, only leave it unfiltered -- see VPNRouteFilter.RD.
 // family is LowCardinality(String), where an unknown value neither raises
@@ -670,15 +668,13 @@ var ErrBadFilter = errors.New("query: invalid filter")
 // protocol fixes and what no rename can move -- makes the token looked up
 // rather than remembered, so the two ends cannot drift at all.
 //
-// Validating in Go rather than letting the statement carry an unknown value
-// down to ClickHouse is a choice rib did not have to make. rib is an Enum8
-// and an unknown member RAISES (see eqNonEmpty, and
-// TestRoutesRejectsARibThatIsNotAnEnumMember for why a loud failure is the
-// right one). family is LowCardinality(String): an unknown family matches
-// NOTHING and returns an empty result indistinguishable from "this prefix is
-// not carried in that family anywhere", which is exactly the quiet wrong
-// answer that test argues against. Nothing in the database will raise on it,
-// so this is the only place it can.
+// family is validated in Go because nothing in the database will do it.
+// family is LowCardinality(String): an unknown family matches NOTHING and
+// returns an empty result indistinguishable from "this prefix is not carried
+// in that family anywhere", which is exactly the quiet wrong answer
+// TestRoutesRejectsARibThatIsNotAnEnumMember argues against. rib is checked
+// in Go for the same reason, by checkRIB: its Enum8 used to look like it
+// would raise instead, and on current servers it does not.
 //
 // The two sets are separate because the two tables are, and because
 // api/openapi.yaml says so: ?family= on /v1/routes/unicast enumerates
@@ -721,6 +717,35 @@ func checkFamily(allowed map[string]bool, v, table string) error {
 	}
 	return fmt.Errorf("%w: family is not one of %s's families (%s)",
 		ErrBadFilter, table, strings.Join(slices.Sorted(maps.Keys(allowed)), ", "))
+}
+
+// checkRIB accepts the empty rib -- "not asked for", the same reading
+// eqNonEmpty gives it -- and any of the rib Enum8's five members
+// (ribMembers), and rejects everything else, wrapping ErrBadFilter.
+//
+// It exists because ClickHouse is not a reliable judge of an unknown member.
+// Comparing an Enum8 column with a String outside the enum used to raise
+// UNKNOWN_ELEMENT_OF_ENUM on the statements this package runs, and the
+// package was written to rely on that. It does not hold: 26.8.7 raised for
+// Routes' statement but, against a local server, compared RouteHistory's
+// false, and 26.8.48 compares both false, so a misspelled rib returns an
+// empty result nobody can tell from "this router advertises nothing". The server raises consistently only
+// with validate_enum_literals_in_operators set, a setting an older server
+// rejects outright and a newer one may default differently. So the check
+// lives here, where it is the same on every server, exactly as family's
+// does (see checkFamily).
+//
+// Every entry point that puts a caller's rib into a statement runs this
+// first: the route, VPN, EVPN, history and event filters' check methods, the
+// link-state filters' predicates, Peers, RIBStart, and ribCursorScope for
+// every scoped walk. TestEveryRIBEntryPointRejectsAnUnknownRIB holds them to
+// it without a server.
+func checkRIB(v string) error {
+	if v == "" || ribMembers[v] {
+		return nil
+	}
+	return fmt.Errorf("%w: rib %q is not one of %s", ErrBadFilter, v,
+		strings.Join(RIBNames(), ", "))
 }
 
 // checkCovers validates the prefix/covers pair every route filter carries:
@@ -1061,13 +1086,15 @@ func (rf RouteFilter) predicates() *filters {
 	return &f
 }
 
-// check validates what the statement cannot: Family, for the reason
-// unicastFamilies gives, and Covers, which is text this package turns into
-// an address -- see checkCovers, which all three route filters share. rib
-// raises on an unknown enum member of its own accord, the two address fields
-// are already netip.Addr, and prefix is a String column that legitimately
-// matches nothing.
+// check validates what the statement cannot: RIB and Family, for the
+// reasons checkRIB and unicastFamilies give, and Covers, which is text this
+// package turns into an address -- see checkCovers, which all three route
+// filters share. The two address fields are already netip.Addr, and prefix
+// is a String column that legitimately matches nothing.
 func (rf RouteFilter) check() error {
+	if err := checkRIB(rf.RIB); err != nil {
+		return err
+	}
 	if err := checkCovers("/v1/routes/unicast", rf.Prefix, rf.Covers); err != nil {
 		return err
 	}
@@ -1251,6 +1278,9 @@ func (vf VPNRouteFilter) predicates() *filters {
 // run; a validation that lives only in the caller is one a `vantage query`
 // invocation or a test helper walks straight past.
 func (vf VPNRouteFilter) check() error {
+	if err := checkRIB(vf.RIB); err != nil {
+		return err
+	}
 	if err := checkCovers("/v1/routes", vf.Prefix, vf.Covers); err != nil {
 		return err
 	}
@@ -1437,6 +1467,9 @@ func (ef EVPNRouteFilter) predicates() *filters {
 // would otherwise run happily, and a validation living only in the HTTP
 // layer is one `vantage query` and every test helper walks straight past.
 func (ef EVPNRouteFilter) check() error {
+	if err := checkRIB(ef.RIB); err != nil {
+		return err
+	}
 	if err := checkCovers("/v1/routes", ef.Prefix, ef.Covers); err != nil {
 		return err
 	}

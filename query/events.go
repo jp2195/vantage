@@ -90,6 +90,9 @@ type PeerEventFilter struct {
 // check refuses a filter with no Router or no Peer, naming the endpoint the
 // way RouteHistory's own check does for a missing Prefix.
 func (f PeerEventFilter) check() error {
+	if err := checkRIB(f.RIB); err != nil {
+		return err
+	}
 	if !f.Router.IsValid() {
 		return fmt.Errorf("%w: /v1/events needs router -- an unscoped events "+
 			"query is a full scan against peer_events' sort key (router_ip, "+
@@ -442,6 +445,9 @@ type FleetEventFilter struct {
 // never built unbounded at all. filters.wideASN makes the identical argument
 // about origin_asn=0 being refused twice.
 func (f FleetEventFilter) check() error {
+	if err := checkRIB(f.RIB); err != nil {
+		return err
+	}
 	if f.Since.IsZero() {
 		return fmt.Errorf("%w: an unscoped events query needs a since bound -- "+
 			"ts_collector is not a prefix of peer_events' sort key (router_ip, "+

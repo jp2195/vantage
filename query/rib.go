@@ -163,9 +163,10 @@ type ribKeyCol struct {
 	// domain is the finite set of values the column can hold, or nil when
 	// the column's domain is its whole Go type. Only rib has one, and only
 	// because rib is the one key column backed by an Enum8: a String that is
-	// not one of the enum's members does not compare, it RAISES
-	// (UNKNOWN_ELEMENT_OF_ENUM), which turns a mangled cursor into a 500 for
-	// a failure api/openapi.yaml types as a 400. Every other key column is a
+	// not one of the enum's members does not reliably compare. Depending on
+	// the server and the statement it raises UNKNOWN_ELEMENT_OF_ENUM, a 500
+	// for a failure api/openapi.yaml types as a 400, or compares false and
+	// quietly ends the walk (see checkRIB). Every other key column is a
 	// String, a UInt8 or a UInt32 whose whole range is legal, so a type check
 	// is already a domain check for them.
 	domain map[string]bool
@@ -218,10 +219,11 @@ var ribMembers = map[string]bool{
 //
 // They exist for api/, and the division of labor they encode is the one
 // ribColumn's doc comment argues for: a bad ?rib= FILTER is caught above
-// this package, against the contract's own enum, because an unknown Enum8
-// member does not compare false in ClickHouse -- it raises
-// UNKNOWN_ELEMENT_OF_ENUM, which would be a 500 for a failure the contract
-// types as a 400. A bad rib inside a CURSOR is caught here instead, by
+// this package, against the contract's own enum, so the caller gets the 400
+// the contract types it as. This package refuses one too (see checkRIB),
+// for callers that are not the HTTP layer, because ClickHouse does not
+// reliably raise on an unknown Enum8 member. A bad rib inside a CURSOR is
+// caught here instead, by
 // ribColumn's domain check, because a cursor is opaque by construction and
 // no layer above can look into one.
 //
@@ -413,13 +415,12 @@ func (f *filters) keyset(key []ribKeyCol, last []any) error {
 		}
 		// The domain check, for the one column that has one. A type check is
 		// not a domain check when the column is an Enum8: an out-of-domain
-		// String does not compare false, it makes ClickHouse raise
-		// UNKNOWN_ELEMENT_OF_ENUM, and a mangled cursor is then a 500 for a
-		// failure the contract types as a 400. Letting the server raise on a
-		// bad ?rib= FILTER is a different bargain and still the right one --
-		// an HTTP layer can validate that against the contract's own enum
-		// before it ever arrives -- but a cursor is opaque by construction,
-		// so no layer above this one can check it and this one must.
+		// String does not reliably compare. The server may raise
+		// UNKNOWN_ELEMENT_OF_ENUM, a 500 for a failure the contract types as
+		// a 400, or compare it false and end the walk early (see checkRIB).
+		// A bad ?rib= FILTER is refused by checkRIB, and by the HTTP layer
+		// before that, but a cursor is opaque by construction, so no layer
+		// above this one can check it and this one must.
 		if k.domain != nil && !k.domain[last[i].(string)] {
 			return fmt.Errorf("%w: cursor value %d for %s is not one of "+
 				"that column's values (%s)",
@@ -654,6 +655,9 @@ func (q *Q) RIBSessionFor(ctx context.Context, router netip.Addr, collector stri
 // session for router is ErrBadFilter, since the caller named a collector that
 // is not watching this router.
 func (q *Q) RIBStart(ctx context.Context, router, peer netip.Addr, rib, collector string) (*RIBCursor, error) {
+	if err := checkRIB(rib); err != nil {
+		return nil, err
+	}
 	if collector == "" {
 		return nil, nil
 	}
@@ -704,6 +708,9 @@ func (q *Q) ribCurrentSession(ctx context.Context, collector string, router neti
 // skipping every row that sorts before it with nothing to report the loss.
 func ribCursorScope(ctx context.Context, q *Q, cur *RIBCursor, router, peer netip.Addr, rib string) (
 	collector string, sid uint64, last []any, err error) {
+	if err := checkRIB(rib); err != nil {
+		return "", 0, nil, err
+	}
 	if cur != nil {
 		collector, sid, last = cur.Collector, cur.SessionID, cur.Last
 		if collector == "" || sid == 0 {
@@ -955,9 +962,8 @@ func ribStatement[T any](db string, spec ribSpec[T], router, peer netip.Addr,
 // spans every rib the peer has -- which is a well-defined answer rather
 // than a broken walk precisely because rib is part of the page key (see
 // ribColumn). A non-empty rib narrows exactly as it did before, and one
-// that is not an Enum8 member makes ClickHouse itself raise, which is the
-// loud failure this package wants for a value the HTTP layer was supposed
-// to have validated against the same contract.
+// that is not an Enum8 member never gets here: ribCursorScope refuses it
+// first (see checkRIB).
 //
 // The pin. r.collector_id is what keeps a second collector's view of the
 // same router out of the page: without it, every route that collector

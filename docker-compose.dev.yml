@@ -326,7 +326,7 @@ services:
     # read-only from deploy/grafana, so that migration happens in memory and
     # the committed JSON is unchanged -- but it is the reason the panels are
     # verified against a live query after any bump here, not just eyeballed.
-    image: grafana/grafana:13.3.1
+    image: grafana/grafana:13.3.2
     # Loopback-only, same as clickhouse above: this is a dev stack, and the
     # host port is overridable for the same reason -- 3000 is the first port
     # anything web-shaped reaches for, and a collision here stops the whole
@@ -335,15 +335,16 @@ services:
     environment:
       GF_SECURITY_ADMIN_PASSWORD: vantage
       # Pinned, not floating. The dashboards in deploy/grafana were built
-      # and verified against 4.20.0, and the ClickHouse datasource plugin is
-      # not a passive transport: it decides how a query's result columns are
+      # and verified against 4.20.0 and re-verified on 4.24.0, where every
+      # ClickHouse panel query returned the same frames as on 4.20.0. The
+      # plugin is not a passive transport: it decides how a query's result columns are
       # split into series, which is what Fleet health's countIf pivot
       # depends on to render at all. An unpinned tag re-resolves on any
       # machine that has not pulled yet, so the same committed dashboard
       # JSON could render differently for two people on the same commit --
       # the sort of difference that gets blamed on the data. Grafana's
       # `preinstall_auto_update` defaults to true and updates any plugin
-      # left WITHOUT a pinned version, so the `@4.20.0` is what holds it.
+      # left WITHOUT a pinned version, so the `@4.24.0` is what holds it.
       #
       # _SYNC, not the plain variable: preinstall alone installs
       # asynchronously in the background while Grafana starts, whereas
@@ -355,7 +356,7 @@ services:
       #
       # Replaces GF_INSTALL_PLUGINS, which Grafana 13 deprecates and warns
       # about on every boot.
-      GF_PLUGINS_PREINSTALL_SYNC: "grafana-clickhouse-datasource@4.20.0"
+      GF_PLUGINS_PREINSTALL_SYNC: "grafana-clickhouse-datasource@4.24.0"
       GF_AUTH_ANONYMOUS_ENABLED: "true"
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
     volumes:

@@ -256,7 +256,7 @@ jobs:
       - uses: anchore/scan-action/download-grype@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         id: grype
         with:
-          grype-version: v0.119.0
+          grype-version: v0.122.1
       - name: scan for fixable CRITICAL and HIGH vulnerabilities
         env:
           GRYPE: ${{ steps.grype.outputs.cmd }}
@@ -432,7 +432,7 @@ jobs:
       - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         id: syft
         with:
-          syft-version: v1.52.0
+          syft-version: v1.57.2
       # The same flags as the Dockerfiles: static, stripped, and stamped
       # through buildinfo's Version and Revision. Everything is written under
       # $RUNNER_TEMP, never into the checkout: an untracked file in the work

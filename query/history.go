@@ -202,15 +202,20 @@ func (hf HistoryFilter) predicates() *filters {
 // or an unfiltered VPN dump, without matching on message text -- and a second
 // sentinel would mean every caller had to learn which surface used which.
 //
-// Nothing else is checked here, and each omission has a reason. rib is an
-// Enum8: an unknown member makes ClickHouse itself raise, which is the loud
-// failure this package wants (see eqNonEmpty, and
-// TestRoutesRejectsARibThatIsNotAnEnumMember). Router and Peer are already
-// netip.Addr, so there is no text to reject. Since needs no check at all: the
+// RIB is checked against the enum's members (see checkRIB): ClickHouse does
+// not reliably raise on an unknown one, and an empty timeline for a
+// misspelled rib is the quiet wrong answer
+// TestRouteHistoryRejectsARibThatIsNotAnEnumMember guards against.
+//
+// Nothing else is checked here, and each omission has a reason. Router and
+// Peer are already netip.Addr, so there is no text to reject. Since needs no check at all: the
 // zero time is a meaningful value here (see HistoryFilter.Since), and a
 // future Since is simply a timeline with nothing in it yet -- an empty answer
 // that is also the correct one.
 func (hf HistoryFilter) check() error {
+	if err := checkRIB(hf.RIB); err != nil {
+		return err
+	}
 	if hf.Prefix == "" {
 		return fmt.Errorf("%w: RouteHistory needs a Prefix -- /v1/routes/history "+
 			"documents prefix= as required, and an unbounded event dump is not a "+
@@ -360,8 +365,8 @@ ORDER BY r.ts_collector DESC, r.seq DESC, r.stream_seq DESC`
 // f.Peer and f.RIB are optional narrowings, each omitted from the statement
 // entirely when unset.
 //
-// An unknown f.RIB fails loudly rather than quietly: rib is an Enum8, so
-// ClickHouse raises on a member the contract does not define. There is no
+// An unknown f.RIB fails loudly rather than quietly: it is refused with
+// ErrBadFilter before the statement is built (see checkRIB). There is no
 // family filter here at all -- api/openapi.yaml documents none on
 // /v1/routes/history -- so this function needs none of checkFamily's
 // machinery.

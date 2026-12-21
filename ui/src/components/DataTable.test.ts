@@ -268,8 +268,12 @@ describe('DataTable, titles on truncated cells', () => {
     expect(td.attributes('title')).toBe('2001:7f8:1::a500:6939:1 history')
   })
 
+  // These two read the slot's text-overflow through getComputedStyle, which
+  // since jsdom 31 returns an empty style for an element outside a document,
+  // as a browser does. So they mount into the document, and unmount after.
   it('titles a cell whose own content ellipsizes inside it', async () => {
     const w = mount(DataTable, {
+      attachTo: document.body,
       props: { columns: titleCols, rows: titleRows },
       slots: {
         'cell-ip': ({ row }: { row: Record<string, unknown> }) =>
@@ -281,6 +285,7 @@ describe('DataTable, titles on truncated cells', () => {
     widths(td.find('span').element, 173, 166)
     await td.trigger('mouseover')
     expect(td.attributes('title')).toBe('2001:7f8:1::a500:6939:1')
+    w.unmount()
   })
 
   // Only a descendant that ellipsizes counts. One that is merely wider than
@@ -288,6 +293,7 @@ describe('DataTable, titles on truncated cells', () => {
   // shortened value.
   it('ignores a descendant that overflows without ellipsizing', async () => {
     const w = mount(DataTable, {
+      attachTo: document.body,
       props: { columns: titleCols, rows: titleRows },
       slots: {
         'cell-ip': ({ row }: { row: Record<string, unknown> }) =>
@@ -299,6 +305,7 @@ describe('DataTable, titles on truncated cells', () => {
     widths(td.find('span').element, 173, 166)
     await td.trigger('mouseover')
     expect(td.attributes('title')).toBeUndefined()
+    w.unmount()
   })
 })
 
