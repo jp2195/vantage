@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/jp2195/vantage/chtest"
 	"io/fs"
 	"maps"
 	"os"
@@ -8937,6 +8938,14 @@ func insertEvpnChurnFixture(t *testing.T, ctx context.Context, ch *ClickHouse) {
 	if err := ch.Insert(ctx, mustRowsFor(t, envs[redelivered], uint64(redelivered+1))); err != nil {
 		t.Fatalf("insert evpn churn fixture re-delivery: %v", err)
 	}
+	endDumps(t, ctx, ch, evpnRouter, evpnRouterB)
+}
+
+func endDumps(t *testing.T, ctx context.Context, ch *ClickHouse, routers ...string) {
+	t.Helper()
+	if err := chtest.EndDumpsAfterFixture(ctx, ch.conn, ch.db, routers...); err != nil {
+		t.Fatalf("mark the end of the fixtures' table dumps: %v", err)
+	}
 }
 
 // scopeEvpnChurnToFixtureRouter narrows an EVPN churn query to the one router
@@ -10579,6 +10588,7 @@ func insertRouteChurnFixture(t *testing.T, ctx context.Context, ch *ClickHouse) 
 	if err := ch.Insert(ctx, mustRowsFor(t, envs[redelivered], redelivered+1)); err != nil {
 		t.Fatalf("insert route-churn fixture re-delivery: %v", err)
 	}
+	endDumps(t, ctx, ch, churnRouter)
 }
 
 // churnRow is one row of the committed "Most-changed prefixes" table.
@@ -16094,6 +16104,7 @@ func insertStaggeredCollectorFixture(t *testing.T, ctx context.Context, ch *Clic
 			t.Fatalf("insert envelope %d: %v", i, err)
 		}
 	}
+	endDumps(t, ctx, ch, stagRouterIP)
 }
 
 // TestRouteChurnSeriesPicksItsCollectorOnceOverTheWindow pins the fix that
