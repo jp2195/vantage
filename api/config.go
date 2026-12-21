@@ -28,6 +28,16 @@ import (
 // that field's doc comment for where the number comes from.
 const defaultMaxUnscopedSince = 24 * time.Hour
 
+// The query limits' built-in defaults. maxQueryTimeout keeps the timeout
+// inside cmd/vantage-api's 60-second write timeout, past which the answer that
+// says a query was too slow could not be written.
+const (
+	defaultQueryTimeout         = 30 * time.Second
+	maxQueryTimeout             = 55 * time.Second
+	defaultMaxQueryMemory       = 4 << 30
+	defaultMaxConcurrentQueries = 10
+)
+
 // defaultCollectorsTimeout is Config.CollectorsTimeout's built-in default.
 // collectorstatus.go also falls back to it directly, for a *Server built by
 // a test that sets cfg by literal rather than through LoadConfig: a zero
@@ -105,6 +115,19 @@ type Config struct {
 	// sizing a raised limit from the measured numbers alone would size
 	// for half the actual ceiling.
 	MaxUnscopedSince time.Duration `yaml:"max_unscoped_since"`
+
+	// QueryTimeout, MaxQueryMemory and MaxConcurrentQueries bound what one
+	// request, or many at once, can cost ClickHouse. A request that reaches
+	// either of the first two is a 422; one that finds no free connection
+	// within ten seconds is a 503.
+	//
+	// The memory limit is per statement, in bytes, and a few requests run two
+	// or three statements at once. It is not applied when the ClickHouse user
+	// has readonly = 1, which may not change a setting: put max_memory_usage
+	// in that user's profile.
+	QueryTimeout         time.Duration `yaml:"query_timeout"`
+	MaxQueryMemory       int64         `yaml:"max_query_memory_bytes"`
+	MaxConcurrentQueries int           `yaml:"max_concurrent_queries"`
 
 	// Tokens is the list of bearer tokens that may call this API. It has no
 	// default and an empty one is a startup error; see LoadConfig.
@@ -311,6 +334,15 @@ func LoadConfig(path string) (Config, error) {
 	if cfg.CollectorsTimeout == 0 {
 		cfg.CollectorsTimeout = defaultCollectorsTimeout
 	}
+	if cfg.QueryTimeout == 0 {
+		cfg.QueryTimeout = defaultQueryTimeout
+	}
+	if cfg.MaxQueryMemory == 0 {
+		cfg.MaxQueryMemory = defaultMaxQueryMemory
+	}
+	if cfg.MaxConcurrentQueries == 0 {
+		cfg.MaxConcurrentQueries = defaultMaxConcurrentQueries
+	}
 	if cfg.StaleAfter == 0 {
 		cfg.StaleAfter = query.DefaultStaleAfter
 	}
@@ -466,6 +498,15 @@ func (c Config) validate() error {
 			"unscoped /v1/events request gets when it names none; this daemon "+
 			"would refuse its own default answer",
 			c.MaxUnscopedSince, historyDefaultSince)
+	}
+	if c.QueryTimeout < time.Second || c.QueryTimeout > maxQueryTimeout {
+		return fmt.Errorf("query_timeout (%v) is outside 1s to %v", c.QueryTimeout, maxQueryTimeout)
+	}
+	if c.MaxQueryMemory < 0 {
+		return fmt.Errorf("max_query_memory_bytes (%d) is negative", c.MaxQueryMemory)
+	}
+	if c.MaxConcurrentQueries < 1 {
+		return fmt.Errorf("max_concurrent_queries (%d) must be at least 1", c.MaxConcurrentQueries)
 	}
 	// The same floor query.WithStaleAfter enforces, checked here so the
 	// operator who wrote the value hears about it at startup.

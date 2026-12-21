@@ -79,6 +79,8 @@ paths:
                     items: { $ref: "#/components/schemas/Router" }
                   meta: { $ref: "#/components/schemas/Meta" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/TooExpensive" }
+        "503": { $ref: "#/components/responses/Busy" }
 
   /v1/collectors:
     get:
@@ -160,6 +162,8 @@ paths:
                     items: { $ref: "#/components/schemas/Collector" }
                   meta: { $ref: "#/components/schemas/Meta" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/TooExpensive" }
+        "503": { $ref: "#/components/responses/Busy" }
 
   /v1/peers:
     get:
@@ -188,6 +192,8 @@ paths:
                   meta: { $ref: "#/components/schemas/Meta" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/TooExpensive" }
+        "503": { $ref: "#/components/responses/Busy" }
 
   /v1/routes:
     get:
@@ -229,6 +235,8 @@ paths:
                   meta: { $ref: "#/components/schemas/Meta" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/TooExpensive" }
+        "503": { $ref: "#/components/responses/Busy" }
 
   /v1/routes/unicast:
     get:
@@ -272,6 +280,8 @@ paths:
                   meta: { $ref: "#/components/schemas/Meta" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/TooExpensive" }
+        "503": { $ref: "#/components/responses/Busy" }
 
   /v1/routes/vpn:
     get:
@@ -328,6 +338,8 @@ paths:
                   meta: { $ref: "#/components/schemas/Meta" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/TooExpensive" }
+        "503": { $ref: "#/components/responses/Busy" }
 
   /v1/routes/evpn:
     get:
@@ -389,6 +401,8 @@ paths:
                   meta: { $ref: "#/components/schemas/Meta" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/TooExpensive" }
+        "503": { $ref: "#/components/responses/Busy" }
 
   /v1/routes/history:
     get:
@@ -428,6 +442,8 @@ paths:
                   meta: { $ref: "#/components/schemas/Meta" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/TooExpensive" }
+        "503": { $ref: "#/components/responses/Busy" }
 
   /v1/topology:
     get:
@@ -542,6 +558,8 @@ paths:
                   meta: { $ref: "#/components/schemas/Meta" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/TooExpensive" }
+        "503": { $ref: "#/components/responses/Busy" }
 
   /v1/events:
     get:
@@ -626,6 +644,8 @@ paths:
                   meta: { $ref: "#/components/schemas/Meta" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/TooExpensive" }
+        "503": { $ref: "#/components/responses/Busy" }
 
   /v1/rib/unicast:
     get:
@@ -665,6 +685,8 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "409": { $ref: "#/components/responses/SessionChanged" }
+        "422": { $ref: "#/components/responses/TooExpensive" }
+        "503": { $ref: "#/components/responses/Busy" }
 
   /v1/rib/vpn:
     get:
@@ -697,6 +719,8 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "409": { $ref: "#/components/responses/SessionChanged" }
+        "422": { $ref: "#/components/responses/TooExpensive" }
+        "503": { $ref: "#/components/responses/Busy" }
 
   /v1/rib/evpn:
     get:
@@ -730,6 +754,8 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "409": { $ref: "#/components/responses/SessionChanged" }
+        "422": { $ref: "#/components/responses/TooExpensive" }
+        "503": { $ref: "#/components/responses/Busy" }
 
   /v1/ls/nodes:
     get:
@@ -778,6 +804,8 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "409": { $ref: "#/components/responses/SessionChanged" }
+        "422": { $ref: "#/components/responses/TooExpensive" }
+        "503": { $ref: "#/components/responses/Busy" }
 
   /v1/ls/links:
     get:
@@ -828,6 +856,8 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "409": { $ref: "#/components/responses/SessionChanged" }
+        "422": { $ref: "#/components/responses/TooExpensive" }
+        "503": { $ref: "#/components/responses/Busy" }
 
   /v1/ls/prefixes:
     get:
@@ -877,6 +907,8 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "409": { $ref: "#/components/responses/SessionChanged" }
+        "422": { $ref: "#/components/responses/TooExpensive" }
+        "503": { $ref: "#/components/responses/Busy" }
 
   /v1/collection/dumps:
     get:
@@ -930,6 +962,8 @@ paths:
                   meta: { $ref: "#/components/schemas/Meta" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/TooExpensive" }
+        "503": { $ref: "#/components/responses/Busy" }
 
   /v1/collection/sessions:
     get:
@@ -980,6 +1014,8 @@ paths:
                   meta: { $ref: "#/components/schemas/Meta" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/TooExpensive" }
+        "503": { $ref: "#/components/responses/Busy" }
 
   /v1/collection/locrib:
     get:
@@ -1052,6 +1088,8 @@ paths:
                   meta: { $ref: "#/components/schemas/Meta" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/TooExpensive" }
+        "503": { $ref: "#/components/responses/Busy" }
 
   /v1/collection/flags:
     get:
@@ -1120,6 +1158,8 @@ paths:
                   meta: { $ref: "#/components/schemas/Meta" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/TooExpensive" }
+        "503": { $ref: "#/components/responses/Busy" }
 
   /v1/collection/churn:
     get:
@@ -1199,6 +1239,8 @@ paths:
                   meta: { $ref: "#/components/schemas/Meta" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/TooExpensive" }
+        "503": { $ref: "#/components/responses/Busy" }
 
   /v1/collection/churn/peers:
     get:
@@ -1259,6 +1301,8 @@ paths:
                   meta: { $ref: "#/components/schemas/Meta" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/TooExpensive" }
+        "503": { $ref: "#/components/responses/Busy" }
 
   /v1/collection/churn/prefixes:
     get:
@@ -1313,6 +1357,8 @@ paths:
                   meta: { $ref: "#/components/schemas/Meta" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/TooExpensive" }
+        "503": { $ref: "#/components/responses/Busy" }
 
   /v1/asnames:
     get:
@@ -1393,6 +1439,8 @@ paths:
                   meta: { $ref: "#/components/schemas/Meta" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/TooExpensive" }
+        "503": { $ref: "#/components/responses/Busy" }
 
   /v1/module:
     get:
@@ -1782,6 +1830,26 @@ components:
         router's current session (the router reconnected mid-walk). The
         pages already fetched describe the superseded dump; restart the
         walk without a cursor.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+    TooExpensive:
+      description: >
+        Answering would take more time or memory than one query may use on
+        this deployment (query_timeout, max_query_memory_bytes, or the
+        ClickHouse user's own limits). The same request will fail again;
+        narrow it with router=, peer= or a shorter window. The error code is
+        too_expensive.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorResponse" }
+    Busy:
+      description: >
+        Too many queries were running for this one to start. Retry after the
+        number of seconds in Retry-After. The error code is busy.
+      headers:
+        Retry-After:
+          schema: { type: integer }
       content:
         application/json:
           schema: { $ref: "#/components/schemas/ErrorResponse" }
@@ -2266,7 +2334,7 @@ components:
           properties:
             code:
               type: string
-              enum: [invalid_param, unauthorized, session_changed, internal]
+              enum: [invalid_param, unauthorized, session_changed, too_expensive, busy, internal]
             message:
               type: string
               description: >

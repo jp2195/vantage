@@ -360,6 +360,34 @@ auth:
 allowed_hosts: [vantage.internal.example]   # names only, no port or scheme
 ```
 
+## A read-only ClickHouse user for the API
+
+`vantage-api` and `vantage query -dsn` only read. They ask ClickHouse to refuse
+writes on every statement, but the login itself is the stronger limit, so give
+the API a user of its own:
+
+```sql
+CREATE SETTINGS PROFILE vantage_api SETTINGS
+    readonly = 1, max_execution_time = 30, max_memory_usage = 4294967296;
+CREATE USER vantage_api IDENTIFIED BY '<password>' SETTINGS PROFILE vantage_api;
+GRANT SELECT, dictGet ON vantage.* TO vantage_api;
+```
+
+Name it in the API's `clickhouse_dsn`, or with Helm in `api.clickhouse`. Left
+unset, the chart's API uses the writer's login.
+
+Three settings in `api.yaml` bound what queries may cost:
+
+| Setting | Default | What happens at the limit |
+|---|---|---|
+| `query_timeout` | `30s` | 422 `too_expensive` |
+| `max_query_memory_bytes` | 4 GiB for each statement | 422 `too_expensive` |
+| `max_concurrent_queries` | 10 statements for each API process | waits up to 10 seconds, then 503 `busy` |
+
+A user with `readonly = 1` may not change any setting, so for one the memory
+limit is the `max_memory_usage` of its profile, as above, and
+`max_query_memory_bytes` has no effect. The other two apply to any user.
+
 ## Links from other programs
 
 Other programs can link into the UI by two paths that stay the same when

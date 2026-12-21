@@ -76,6 +76,21 @@ or the one secret-clickhouse.yaml renders from clickhouse.auth.
 {{- end -}}
 
 {{/*
+The Secret holding the API's ClickHouse credentials: its own when api.clickhouse
+names one, else the writer's.
+*/}}
+{{- define "vantage.apiClickhouseSecret" -}}
+{{- $api := .Values.api.clickhouse -}}
+{{- if $api.existingSecret -}}
+{{- $api.existingSecret -}}
+{{- else if $api.auth.username -}}
+{{- printf "%s-api-clickhouse" (include "vantage.fullname" .) -}}
+{{- else -}}
+{{- include "vantage.clickhouseSecret" . -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 A daemon's log_level and log_format lines: the component's own logLevel /
 logFormat when set, else the top-level ones. Validated here because each
 daemon refuses to start on any other value, and a render error names the

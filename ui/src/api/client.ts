@@ -21,9 +21,25 @@ import type { AuthState } from './auth'
  * the browser needs when one Go binary serves both the app and /v1 -- and
  * leaving it alone is also what lets vitest.setup.ts supply the origin
  * Node's Request insists on under jsdom.
+ *
+ * onRejected runs when the daemon answers 401 to a request that carried this
+ * credential. Several requests can be in flight at once, and an answer to one
+ * sent with an earlier credential says nothing about this one, so it runs once
+ * at most and only while this configuration is the current one.
  */
-export function configureClient(auth: AuthState): void {
+export function configureClient(auth: AuthState, onRejected?: () => void): void {
   const credential = auth.credential
+  client.interceptors.response.clear()
+  if (credential && onRejected) {
+    let told = false
+    client.interceptors.response.use((response, request) => {
+      if (!told && response.status === 401 && request.headers.get('Authorization') === `Bearer ${credential}`) {
+        told = true
+        onRejected()
+      }
+      return response
+    })
+  }
   client.setConfig({
     auth: credential ? () => credential : undefined,
   })

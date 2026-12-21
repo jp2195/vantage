@@ -302,7 +302,7 @@ export type FlagCount = {
 
 export type ErrorResponse = {
     error: {
-        code: 'invalid_param' | 'unauthorized' | 'session_changed' | 'internal';
+        code: 'invalid_param' | 'unauthorized' | 'session_changed' | 'too_expensive' | 'busy' | 'internal';
         /**
          * Human-readable; always redaction-safe. For code internal it is exactly "internal error; the server log records the cause under ref=" followed by 16 hex digits, and the server logs the failure under the same ref. It never carries driver or SQL text.
          *
@@ -1087,6 +1087,16 @@ export type ListRoutersErrors = {
      *
      */
     401: ErrorResponse;
+    /**
+     * Answering would take more time or memory than one query may use on this deployment (query_timeout, max_query_memory_bytes, or the ClickHouse user's own limits). The same request will fail again; narrow it with router=, peer= or a shorter window. The error code is too_expensive.
+     *
+     */
+    422: ErrorResponse;
+    /**
+     * Too many queries were running for this one to start. Retry after the number of seconds in Retry-After. The error code is busy.
+     *
+     */
+    503: ErrorResponse;
 };
 
 export type ListRoutersError = ListRoutersErrors[keyof ListRoutersErrors];
@@ -1116,6 +1126,16 @@ export type ListCollectorsErrors = {
      *
      */
     401: ErrorResponse;
+    /**
+     * Answering would take more time or memory than one query may use on this deployment (query_timeout, max_query_memory_bytes, or the ClickHouse user's own limits). The same request will fail again; narrow it with router=, peer= or a shorter window. The error code is too_expensive.
+     *
+     */
+    422: ErrorResponse;
+    /**
+     * Too many queries were running for this one to start. Retry after the number of seconds in Retry-After. The error code is busy.
+     *
+     */
+    503: ErrorResponse;
 };
 
 export type ListCollectorsError = ListCollectorsErrors[keyof ListCollectorsErrors];
@@ -1165,6 +1185,16 @@ export type ListPeersErrors = {
      *
      */
     401: ErrorResponse;
+    /**
+     * Answering would take more time or memory than one query may use on this deployment (query_timeout, max_query_memory_bytes, or the ClickHouse user's own limits). The same request will fail again; narrow it with router=, peer= or a shorter window. The error code is too_expensive.
+     *
+     */
+    422: ErrorResponse;
+    /**
+     * Too many queries were running for this one to start. Retry after the number of seconds in Retry-After. The error code is busy.
+     *
+     */
+    503: ErrorResponse;
 };
 
 export type ListPeersError = ListPeersErrors[keyof ListPeersErrors];
@@ -1244,6 +1274,16 @@ export type FindRoutesErrors = {
      *
      */
     401: ErrorResponse;
+    /**
+     * Answering would take more time or memory than one query may use on this deployment (query_timeout, max_query_memory_bytes, or the ClickHouse user's own limits). The same request will fail again; narrow it with router=, peer= or a shorter window. The error code is too_expensive.
+     *
+     */
+    422: ErrorResponse;
+    /**
+     * Too many queries were running for this one to start. Retry after the number of seconds in Retry-After. The error code is busy.
+     *
+     */
+    503: ErrorResponse;
 };
 
 export type FindRoutesError = FindRoutesErrors[keyof FindRoutesErrors];
@@ -1327,6 +1367,16 @@ export type FindUnicastRoutesErrors = {
      *
      */
     401: ErrorResponse;
+    /**
+     * Answering would take more time or memory than one query may use on this deployment (query_timeout, max_query_memory_bytes, or the ClickHouse user's own limits). The same request will fail again; narrow it with router=, peer= or a shorter window. The error code is too_expensive.
+     *
+     */
+    422: ErrorResponse;
+    /**
+     * Too many queries were running for this one to start. Retry after the number of seconds in Retry-After. The error code is busy.
+     *
+     */
+    503: ErrorResponse;
 };
 
 export type FindUnicastRoutesError = FindUnicastRoutesErrors[keyof FindUnicastRoutesErrors];
@@ -1401,6 +1451,16 @@ export type FindVpnRoutesErrors = {
      *
      */
     401: ErrorResponse;
+    /**
+     * Answering would take more time or memory than one query may use on this deployment (query_timeout, max_query_memory_bytes, or the ClickHouse user's own limits). The same request will fail again; narrow it with router=, peer= or a shorter window. The error code is too_expensive.
+     *
+     */
+    422: ErrorResponse;
+    /**
+     * Too many queries were running for this one to start. Retry after the number of seconds in Retry-After. The error code is busy.
+     *
+     */
+    503: ErrorResponse;
 };
 
 export type FindVpnRoutesError = FindVpnRoutesErrors[keyof FindVpnRoutesErrors];
@@ -1479,6 +1539,16 @@ export type FindEvpnRoutesErrors = {
      *
      */
     401: ErrorResponse;
+    /**
+     * Answering would take more time or memory than one query may use on this deployment (query_timeout, max_query_memory_bytes, or the ClickHouse user's own limits). The same request will fail again; narrow it with router=, peer= or a shorter window. The error code is too_expensive.
+     *
+     */
+    422: ErrorResponse;
+    /**
+     * Too many queries were running for this one to start. Retry after the number of seconds in Retry-After. The error code is busy.
+     *
+     */
+    503: ErrorResponse;
 };
 
 export type FindEvpnRoutesError = FindEvpnRoutesErrors[keyof FindEvpnRoutesErrors];
@@ -1537,6 +1607,16 @@ export type RouteHistoryErrors = {
      *
      */
     401: ErrorResponse;
+    /**
+     * Answering would take more time or memory than one query may use on this deployment (query_timeout, max_query_memory_bytes, or the ClickHouse user's own limits). The same request will fail again; narrow it with router=, peer= or a shorter window. The error code is too_expensive.
+     *
+     */
+    422: ErrorResponse;
+    /**
+     * Too many queries were running for this one to start. Retry after the number of seconds in Retry-After. The error code is busy.
+     *
+     */
+    503: ErrorResponse;
 };
 
 export type RouteHistoryError = RouteHistoryErrors[keyof RouteHistoryErrors];
@@ -1616,6 +1696,16 @@ export type FindTopologyErrors = {
      *
      */
     401: ErrorResponse;
+    /**
+     * Answering would take more time or memory than one query may use on this deployment (query_timeout, max_query_memory_bytes, or the ClickHouse user's own limits). The same request will fail again; narrow it with router=, peer= or a shorter window. The error code is too_expensive.
+     *
+     */
+    422: ErrorResponse;
+    /**
+     * Too many queries were running for this one to start. Retry after the number of seconds in Retry-After. The error code is busy.
+     *
+     */
+    503: ErrorResponse;
 };
 
 export type FindTopologyError = FindTopologyErrors[keyof FindTopologyErrors];
@@ -1687,6 +1777,16 @@ export type FindPeerEventsErrors = {
      *
      */
     401: ErrorResponse;
+    /**
+     * Answering would take more time or memory than one query may use on this deployment (query_timeout, max_query_memory_bytes, or the ClickHouse user's own limits). The same request will fail again; narrow it with router=, peer= or a shorter window. The error code is too_expensive.
+     *
+     */
+    422: ErrorResponse;
+    /**
+     * Too many queries were running for this one to start. Retry after the number of seconds in Retry-After. The error code is busy.
+     *
+     */
+    503: ErrorResponse;
 };
 
 export type FindPeerEventsError = FindPeerEventsErrors[keyof FindPeerEventsErrors];
@@ -1760,6 +1860,16 @@ export type RibUnicastErrors = {
      *
      */
     409: ErrorResponse;
+    /**
+     * Answering would take more time or memory than one query may use on this deployment (query_timeout, max_query_memory_bytes, or the ClickHouse user's own limits). The same request will fail again; narrow it with router=, peer= or a shorter window. The error code is too_expensive.
+     *
+     */
+    422: ErrorResponse;
+    /**
+     * Too many queries were running for this one to start. Retry after the number of seconds in Retry-After. The error code is busy.
+     *
+     */
+    503: ErrorResponse;
 };
 
 export type RibUnicastError = RibUnicastErrors[keyof RibUnicastErrors];
@@ -1826,6 +1936,16 @@ export type RibVpnErrors = {
      *
      */
     409: ErrorResponse;
+    /**
+     * Answering would take more time or memory than one query may use on this deployment (query_timeout, max_query_memory_bytes, or the ClickHouse user's own limits). The same request will fail again; narrow it with router=, peer= or a shorter window. The error code is too_expensive.
+     *
+     */
+    422: ErrorResponse;
+    /**
+     * Too many queries were running for this one to start. Retry after the number of seconds in Retry-After. The error code is busy.
+     *
+     */
+    503: ErrorResponse;
 };
 
 export type RibVpnError = RibVpnErrors[keyof RibVpnErrors];
@@ -1892,6 +2012,16 @@ export type RibEvpnErrors = {
      *
      */
     409: ErrorResponse;
+    /**
+     * Answering would take more time or memory than one query may use on this deployment (query_timeout, max_query_memory_bytes, or the ClickHouse user's own limits). The same request will fail again; narrow it with router=, peer= or a shorter window. The error code is too_expensive.
+     *
+     */
+    422: ErrorResponse;
+    /**
+     * Too many queries were running for this one to start. Retry after the number of seconds in Retry-After. The error code is busy.
+     *
+     */
+    503: ErrorResponse;
 };
 
 export type RibEvpnError = RibEvpnErrors[keyof RibEvpnErrors];
@@ -1981,6 +2111,16 @@ export type FindLsNodesErrors = {
      *
      */
     409: ErrorResponse;
+    /**
+     * Answering would take more time or memory than one query may use on this deployment (query_timeout, max_query_memory_bytes, or the ClickHouse user's own limits). The same request will fail again; narrow it with router=, peer= or a shorter window. The error code is too_expensive.
+     *
+     */
+    422: ErrorResponse;
+    /**
+     * Too many queries were running for this one to start. Retry after the number of seconds in Retry-After. The error code is busy.
+     *
+     */
+    503: ErrorResponse;
 };
 
 export type FindLsNodesError = FindLsNodesErrors[keyof FindLsNodesErrors];
@@ -2073,6 +2213,16 @@ export type FindLsLinksErrors = {
      *
      */
     409: ErrorResponse;
+    /**
+     * Answering would take more time or memory than one query may use on this deployment (query_timeout, max_query_memory_bytes, or the ClickHouse user's own limits). The same request will fail again; narrow it with router=, peer= or a shorter window. The error code is too_expensive.
+     *
+     */
+    422: ErrorResponse;
+    /**
+     * Too many queries were running for this one to start. Retry after the number of seconds in Retry-After. The error code is busy.
+     *
+     */
+    503: ErrorResponse;
 };
 
 export type FindLsLinksError = FindLsLinksErrors[keyof FindLsLinksErrors];
@@ -2173,6 +2323,16 @@ export type FindLsPrefixesErrors = {
      *
      */
     409: ErrorResponse;
+    /**
+     * Answering would take more time or memory than one query may use on this deployment (query_timeout, max_query_memory_bytes, or the ClickHouse user's own limits). The same request will fail again; narrow it with router=, peer= or a shorter window. The error code is too_expensive.
+     *
+     */
+    422: ErrorResponse;
+    /**
+     * Too many queries were running for this one to start. Retry after the number of seconds in Retry-After. The error code is busy.
+     *
+     */
+    503: ErrorResponse;
 };
 
 export type FindLsPrefixesError = FindLsPrefixesErrors[keyof FindLsPrefixesErrors];
@@ -2220,6 +2380,16 @@ export type CollectionDumpsErrors = {
      *
      */
     401: ErrorResponse;
+    /**
+     * Answering would take more time or memory than one query may use on this deployment (query_timeout, max_query_memory_bytes, or the ClickHouse user's own limits). The same request will fail again; narrow it with router=, peer= or a shorter window. The error code is too_expensive.
+     *
+     */
+    422: ErrorResponse;
+    /**
+     * Too many queries were running for this one to start. Retry after the number of seconds in Retry-After. The error code is busy.
+     *
+     */
+    503: ErrorResponse;
 };
 
 export type CollectionDumpsError = CollectionDumpsErrors[keyof CollectionDumpsErrors];
@@ -2270,6 +2440,16 @@ export type CollectionSessionsErrors = {
      *
      */
     401: ErrorResponse;
+    /**
+     * Answering would take more time or memory than one query may use on this deployment (query_timeout, max_query_memory_bytes, or the ClickHouse user's own limits). The same request will fail again; narrow it with router=, peer= or a shorter window. The error code is too_expensive.
+     *
+     */
+    422: ErrorResponse;
+    /**
+     * Too many queries were running for this one to start. Retry after the number of seconds in Retry-After. The error code is busy.
+     *
+     */
+    503: ErrorResponse;
 };
 
 export type CollectionSessionsError = CollectionSessionsErrors[keyof CollectionSessionsErrors];
@@ -2321,6 +2501,16 @@ export type CollectionLocRibErrors = {
      *
      */
     401: ErrorResponse;
+    /**
+     * Answering would take more time or memory than one query may use on this deployment (query_timeout, max_query_memory_bytes, or the ClickHouse user's own limits). The same request will fail again; narrow it with router=, peer= or a shorter window. The error code is too_expensive.
+     *
+     */
+    422: ErrorResponse;
+    /**
+     * Too many queries were running for this one to start. Retry after the number of seconds in Retry-After. The error code is busy.
+     *
+     */
+    503: ErrorResponse;
 };
 
 export type CollectionLocRibError = CollectionLocRibErrors[keyof CollectionLocRibErrors];
@@ -2374,6 +2564,16 @@ export type CollectionFlagsErrors = {
      *
      */
     401: ErrorResponse;
+    /**
+     * Answering would take more time or memory than one query may use on this deployment (query_timeout, max_query_memory_bytes, or the ClickHouse user's own limits). The same request will fail again; narrow it with router=, peer= or a shorter window. The error code is too_expensive.
+     *
+     */
+    422: ErrorResponse;
+    /**
+     * Too many queries were running for this one to start. Retry after the number of seconds in Retry-After. The error code is busy.
+     *
+     */
+    503: ErrorResponse;
 };
 
 export type CollectionFlagsError = CollectionFlagsErrors[keyof CollectionFlagsErrors];
@@ -2446,6 +2646,16 @@ export type CollectionChurnErrors = {
      *
      */
     401: ErrorResponse;
+    /**
+     * Answering would take more time or memory than one query may use on this deployment (query_timeout, max_query_memory_bytes, or the ClickHouse user's own limits). The same request will fail again; narrow it with router=, peer= or a shorter window. The error code is too_expensive.
+     *
+     */
+    422: ErrorResponse;
+    /**
+     * Too many queries were running for this one to start. Retry after the number of seconds in Retry-After. The error code is busy.
+     *
+     */
+    503: ErrorResponse;
 };
 
 export type CollectionChurnError = CollectionChurnErrors[keyof CollectionChurnErrors];
@@ -2513,6 +2723,16 @@ export type CollectionChurnPeersErrors = {
      *
      */
     401: ErrorResponse;
+    /**
+     * Answering would take more time or memory than one query may use on this deployment (query_timeout, max_query_memory_bytes, or the ClickHouse user's own limits). The same request will fail again; narrow it with router=, peer= or a shorter window. The error code is too_expensive.
+     *
+     */
+    422: ErrorResponse;
+    /**
+     * Too many queries were running for this one to start. Retry after the number of seconds in Retry-After. The error code is busy.
+     *
+     */
+    503: ErrorResponse;
 };
 
 export type CollectionChurnPeersError = CollectionChurnPeersErrors[keyof CollectionChurnPeersErrors];
@@ -2579,6 +2799,16 @@ export type CollectionChurnPrefixesErrors = {
      *
      */
     401: ErrorResponse;
+    /**
+     * Answering would take more time or memory than one query may use on this deployment (query_timeout, max_query_memory_bytes, or the ClickHouse user's own limits). The same request will fail again; narrow it with router=, peer= or a shorter window. The error code is too_expensive.
+     *
+     */
+    422: ErrorResponse;
+    /**
+     * Too many queries were running for this one to start. Retry after the number of seconds in Retry-After. The error code is busy.
+     *
+     */
+    503: ErrorResponse;
 };
 
 export type CollectionChurnPrefixesError = CollectionChurnPrefixesErrors[keyof CollectionChurnPrefixesErrors];
@@ -2622,6 +2852,16 @@ export type ListAsNamesErrors = {
      *
      */
     401: ErrorResponse;
+    /**
+     * Answering would take more time or memory than one query may use on this deployment (query_timeout, max_query_memory_bytes, or the ClickHouse user's own limits). The same request will fail again; narrow it with router=, peer= or a shorter window. The error code is too_expensive.
+     *
+     */
+    422: ErrorResponse;
+    /**
+     * Too many queries were running for this one to start. Retry after the number of seconds in Retry-After. The error code is busy.
+     *
+     */
+    503: ErrorResponse;
 };
 
 export type ListAsNamesError = ListAsNamesErrors[keyof ListAsNamesErrors];

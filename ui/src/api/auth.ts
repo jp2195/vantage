@@ -70,6 +70,15 @@ export function storeCredential(token: string): void {
   }
 }
 
+/** Forgets a token the daemon has refused. */
+export function forgetCredential(): void {
+  try {
+    sessionStorage.removeItem(STORAGE_KEY)
+  } catch {
+    // As in storeCredential: nothing was remembered to begin with.
+  }
+}
+
 function readStored(): string | undefined {
   try {
     return sessionStorage.getItem(STORAGE_KEY) ?? undefined

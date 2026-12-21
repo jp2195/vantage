@@ -257,6 +257,8 @@ const (
 	ErrInvalidParam   = "invalid_param"
 	ErrUnauthorized   = "unauthorized"
 	ErrSessionChanged = "session_changed"
+	ErrTooExpensive   = "too_expensive"
+	ErrBusy           = "busy"
 	ErrInternal       = "internal"
 )
 
