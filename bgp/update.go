@@ -47,6 +47,9 @@ var (
 
 // Update is the decoded form of one BGP UPDATE message (RFC 4271 §4.3),
 // produced by ParseUpdate.
+//
+// It holds one address family. A message that carries several is one Update
+// per family: the first is returned and the others are in its Rest.
 type Update struct {
 	Family        Family
 	Attrs         *vantagev1.PathAttributes
@@ -84,6 +87,11 @@ type Update struct {
 	EndOfRIB        bool
 	TreatAsWithdraw bool
 	Flags           []vantagev1.ParseFlag
+
+	// Rest is the same message's other address families, each complete with
+	// its own copy of the path attributes and its own next hop. Nearly
+	// always empty.
+	Rest []*Update
 }
 
 // flag appends f to u.Flags if not already present, so multiple call sites
@@ -185,6 +193,7 @@ func ParseUpdate(body []byte, caps Caps) (*Update, error) {
 	// attribute is an empty-NLRI MP_UNREACH" End-of-RIB condition below
 	// cannot be faked by a real-NLRI MP_UNREACH followed by an empty one.
 	seenMPReach, seenMPUnreach := false, false
+	var reach, unreach *Update
 	for len(attrsB) > 0 {
 		if len(attrsB) < 3 {
 			return nil, fmt.Errorf("%w: attribute header needs 3 bytes, %d remain", ErrAttrTruncated, len(attrsB))
@@ -218,14 +227,16 @@ func ParseUpdate(body []byte, caps Caps) (*Update, error) {
 				perr = fmt.Errorf("mp_reach: duplicate MP_REACH_NLRI attribute (RFC 7606 §3)")
 			} else {
 				seenMPReach = true
-				perr = parseAttr(u, typ, flags, val, caps)
+				reach = &Update{Attrs: &vantagev1.PathAttributes{}}
+				perr = parseMPReach(reach, val, caps)
 			}
 		case attrMPUnreach:
 			if seenMPUnreach {
 				perr = fmt.Errorf("mp_unreach: duplicate MP_UNREACH_NLRI attribute (RFC 7606 §3)")
 			} else {
 				seenMPUnreach = true
-				perr = parseAttr(u, typ, flags, val, caps)
+				unreach = &Update{Attrs: &vantagev1.PathAttributes{}}
+				perr = parseMPUnreach(unreach, val, caps)
 			}
 		default:
 			perr = parseAttr(u, typ, flags, val, caps)
@@ -280,7 +291,7 @@ func ParseUpdate(body []byte, caps Caps) (*Update, error) {
 		len(u.Announced) == 0 && !u.TreatAsWithdraw {
 		u.EndOfRIB = true
 	}
-	return u, nil
+	return mergeFamilies(u, reach, unreach), nil
 }
 
 // parseAttr decodes one path attribute's value into u.Attrs. A non-nil
@@ -405,10 +416,6 @@ func parseAttr(u *Update, typ, flags uint8, v []byte, caps Caps) error {
 			// parse flag exists to raise.
 			u.flag(vantagev1.ParseFlag_PARSE_FLAG_LS_TLV_UNKNOWN)
 		}
-	case attrMPReach:
-		return parseMPReach(u, v, caps)
-	case attrMPUnreach:
-		return parseMPUnreach(u, v, caps)
 	default:
 		a.Unknown = append(a.Unknown,
 			&vantagev1.UnknownAttr{Type: uint32(typ), Flags: uint32(flags), Value: append([]byte{}, v...)})

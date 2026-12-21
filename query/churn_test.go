@@ -79,7 +79,7 @@ func TestChurnBucketsAgreeWithTheDashboardClassification(t *testing.T) {
 
 // Bucketing has to actually group. The parity fixture writes its rows one
 // second apart, so a one-second bucket separates them and an hour-wide
-// bucket holds them all -- with the totals identical either way.
+// bucket holds them all, or two do when the fixture straddles the hour.
 func TestChurnBucketsGroupByTheWidthAsked(t *testing.T) {
 	ctx := t.Context()
 	q := requireQuery(t, ctx)
@@ -101,8 +101,8 @@ func TestChurnBucketsGroupByTheWidthAsked(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ChurnBuckets(1s): %v", err)
 	}
-	if len(wide) != 1 {
-		t.Errorf("an hour-wide bucket over a fixture spanning seconds returned %d buckets, want 1", len(wide))
+	if len(wide) < 1 || len(wide) > 2 {
+		t.Errorf("an hour-wide bucket over a fixture spanning seconds returned %d buckets, want 1, or 2 across the hour", len(wide))
 	}
 	if len(narrow) <= len(wide) {
 		t.Errorf("a one-second bucket returned %d buckets and an hour-wide one %d; "+

@@ -280,3 +280,23 @@ func TestPeerHeaderAdjRIBInIsDefault(t *testing.T) {
 		t.Fatal("AdjRIBOut() = true for flags 0x40 (post-policy adj-RIB-in)")
 	}
 }
+
+// TestLocRIBFlagsAreNotRFC7854Flags: RFC 9069 4.2 gives a Loc-RIB peer its own
+// flags byte. Its 0x80 says the Loc-RIB is filtered, not that the peer address
+// is IPv6, and the bits RFC 7854 and RFC 8671 use are reserved.
+func TestLocRIBFlagsAreNotRFC7854Flags(t *testing.T) {
+	b := PeerHeader{Type: PeerTypeLocRIB, Flags: 0xf0, Addr: netip.MustParseAddr("0.0.0.0"), BGPID: "10.0.0.1"}.Append(nil)
+	if b[1] != 0xf0 {
+		t.Fatalf("flags on the wire = %#x, want 0xf0", b[1])
+	}
+	ph, _, err := ParsePeerHeader(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ph.IPv6() || ph.PostPolicy() || ph.AdjRIBOut() || ph.TwoByteASPath() {
+		t.Errorf("a Loc-RIB peer's flags were read as RFC 7854's: %+v", ph)
+	}
+	if ph.Addr != netip.MustParseAddr("0.0.0.0") {
+		t.Errorf("peer address = %v, want 0.0.0.0", ph.Addr)
+	}
+}

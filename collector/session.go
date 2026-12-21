@@ -13,6 +13,7 @@ package collector
 import (
 	"fmt"
 	"net/netip"
+	"slices"
 	"sort"
 	"time"
 
@@ -108,23 +109,10 @@ type openExchange struct {
 // forDirection returns the merge computed for the direction ph's messages
 // travel.
 func (e *openExchange) forDirection(ph bmp.PeerHeader) bgp.Caps {
-	if adjRIBOut(ph) {
+	if ph.AdjRIBOut() {
 		return e.outbound
 	}
 	return e.inbound
-}
-
-// adjRIBOut reports whether the routes ph's message describes travel router
-// -> peer (RFC 8671's O flag) rather than peer -> router.
-//
-// The Loc-RIB peer type is excluded: RFC 9069 §4.2 redefines the per-peer
-// flags byte for it, leaving bit 0x10 reserved rather than the O flag, so
-// junk in that bit must not flip a Loc-RIB dump's direction of travel. This
-// mirrors subjects.ribDirection, which does not direction-suffix that peer
-// type either -- the two must agree, since one keys the subject and the
-// other keys the capabilities the routes on it are parsed with.
-func adjRIBOut(ph bmp.PeerHeader) bool {
-	return ph.Type != bmp.PeerTypeLocRIB && ph.AdjRIBOut()
 }
 
 // Session holds one BMP transport connection's collector-side state and
@@ -701,6 +689,17 @@ func (s *Session) handleRM(m bmp.Msg) []Event {
 	if fellBack {
 		extra = append(extra, vantagev1.ParseFlag_PARSE_FLAG_AS_PATH_WIDTH_FALLBACK)
 	}
+	events := []Event{s.updateEvent(ph, tok, ps, u, extra)}
+	for _, r := range u.Rest {
+		events = append(events, s.updateEvent(ph, tok, ps, r, extra))
+	}
+	return events
+}
+
+// updateEvent builds the event for one address family's share of an UPDATE.
+// A subject and an envelope each name one family, so an UPDATE that carries
+// several becomes several events.
+func (s *Session) updateEvent(ph bmp.PeerHeader, tok string, ps *peerState, u *bgp.Update, extra []vantagev1.ParseFlag) Event {
 	if u.TreatAsWithdraw {
 		foldTreatAsWithdraw(u)
 	}
@@ -716,12 +715,12 @@ func (s *Session) handleRM(m bmp.Msg) []Event {
 		}
 	}
 	ps.seq++
-	env := s.envelope(&ph, ps.seq, append(extra, u.Flags...))
+	env := s.envelope(&ph, ps.seq, slices.Concat(extra, u.Flags))
 	fam := &vantagev1.Family{Afi: uint32(u.Family.AFI), Safi: uint32(u.Family.SAFI)}
 
 	if subjects.IsLS(u.Family) {
 		env.Payload = &vantagev1.Envelope_Ls{Ls: buildLsEvent(fam, u)}
-		return []Event{{Subject: subjects.Ls(s.routerToken, tok), MsgID: s.msgID(tok, ps.seq), Env: env}}
+		return Event{Subject: subjects.Ls(s.routerToken, tok), MsgID: s.msgID(tok, ps.seq), Env: env}
 	}
 
 	re := &vantagev1.RouteEvent{
@@ -751,7 +750,7 @@ func (s *Session) handleRM(m bmp.Msg) []Event {
 	re.EvpnWithdrawn = evpnProto(u.EvpnWithdrawn)
 	env.Payload = &vantagev1.Envelope_Route{Route: re}
 	subj := subjects.Route(subjects.FamilyToken(u.Family), s.routerToken, tok)
-	return []Event{{Subject: subj, MsgID: s.msgID(tok, ps.seq), Env: env}}
+	return Event{Subject: subj, MsgID: s.msgID(tok, ps.seq), Env: env}
 }
 
 func (s *Session) handleStats(m bmp.Msg) []Event {
@@ -1011,24 +1010,7 @@ func lsLinkMessage(l bgp.LsLinkNLRI, attrs *bgp.LsAttrs) *vantagev1.LsLink {
 	case attrs != nil && attrs.HasLinkID:
 		pl.LinkLocalId, pl.LinkRemoteId = attrs.LinkLocalID, attrs.LinkRemoteID
 	}
-	// Is4(), not IsValid(): netip.Addr.As4() panics on any valid-but-non-IPv4
-	// address ("As4 called on IPv6 address"), and Is4() is the check that
-	// actually rules that out -- IsValid() alone does not. decodeLsLink
-	// already rejects a non-IPv4 value for these two fields at the wire
-	// boundary (bgp/linkstate.go, TLV 259/260), but this guard is kept here
-	// too: it is the exact call site a malformed BGP-LS UPDATE from one
-	// monitored router was able to crash the whole collector process
-	// through (server.go promises the collector never panics on wire
-	// input), and a single upstream fix is one refactor away from a second
-	// producer of LsLinkNLRI reopening the same panic.
-	if l.LocalIfAddr.Is4() {
-		b := l.LocalIfAddr.As4()
-		pl.LocalIfaddr = b[:]
-	}
-	if l.RemoteIfAddr.Is4() {
-		b := l.RemoteIfAddr.As4()
-		pl.RemoteIfaddr = b[:]
-	}
+	pl.LocalIfaddr, pl.RemoteIfaddr = l.LocalIfAddr.AsSlice(), l.RemoteIfAddr.AsSlice()
 	if attrs != nil {
 		// RFC 9085 §2.2.1 allows several Adjacency SID TLVs per link (e.g. a
 		// protected/unprotected pair); AdjSIDs already keeps every one
