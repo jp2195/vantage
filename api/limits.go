@@ -40,15 +40,24 @@ const (
 	chMemoryLimitExceeded = 241
 )
 
-// tooExpensive reports whether err is r's query reaching a limit on what one
-// may cost, this daemon's or the ClickHouse user's.
-func tooExpensive(r *http.Request, err error) bool {
+// limitReached names the limit on what one query may cost that r's query
+// reached, this daemon's or the ClickHouse user's, or is "" if err is
+// something else.
+func limitReached(r *http.Request, err error) string {
 	if errors.Is(context.Cause(r.Context()), errQueryTimeout) {
-		return true
+		return "query_timeout"
 	}
 	var ex *clickhouse.Exception
-	return errors.As(err, &ex) &&
-		(ex.Code == chTimeoutExceeded || ex.Code == chTooSlow || ex.Code == chMemoryLimitExceeded)
+	if !errors.As(err, &ex) {
+		return ""
+	}
+	switch ex.Code {
+	case chTimeoutExceeded, chTooSlow:
+		return "ClickHouse time limit"
+	case chMemoryLimitExceeded:
+		return "ClickHouse memory limit"
+	}
+	return ""
 }
 
 // busy reports whether err is a query that never started because too many

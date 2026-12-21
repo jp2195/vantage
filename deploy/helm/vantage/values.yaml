@@ -204,12 +204,12 @@ api:
   # The API's own ClickHouse login. The API only reads, so give it a user that
   # can only read (docs/deploying.md, "A read-only ClickHouse user for the
   # API"). Left empty, it uses the clickhouse.* login, which can also write.
-  # existingSecret needs the keys `username` and `password`.
+  # existingSecret needs the keys `username` and `password`; without one, set
+  # both auth.username and auth.password.
   clickhouse:
     existingSecret: ""
     auth:
       username: ""
-      password: ""
   # What one query, and all of them together, may cost ClickHouse. 0 or ""
   # keeps the daemon's defaults: 30s, 4 GiB, 10 at once.
   queryTimeout: ""

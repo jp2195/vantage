@@ -709,13 +709,13 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		s.badParam(w, err)
 	case errors.Is(err, query.ErrSessionChanged):
 		s.writeError(w, http.StatusConflict, ErrSessionChanged, err.Error())
-	case tooExpensive(r, err):
-		s.logger.Warn("query reached a limit", "path", r.URL.Path, "err", err)
+	case limitReached(r, err) != "":
+		s.logger.Warn("query reached a limit", "route", r.Pattern, "limit", limitReached(r, err))
 		s.writeError(w, http.StatusUnprocessableEntity, ErrTooExpensive,
 			"answering this would take more time or memory than one query may use here; "+
 				"narrow it with router=, peer= or a shorter window")
 	case busy(err):
-		s.logger.Warn("no ClickHouse connection was free", "path", r.URL.Path, "err", err)
+		s.logger.Warn("no ClickHouse connection was free", "route", r.Pattern)
 		w.Header().Set("Retry-After", "5")
 		s.writeError(w, http.StatusServiceUnavailable, ErrBusy,
 			"too many queries are running; try again shortly")
