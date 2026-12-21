@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/netip"
 	"strings"
 	"sync"
 	"testing"
@@ -589,5 +590,50 @@ func TestTheThresholdsAreCountedInBeats(t *testing.T) {
 	}
 	if MinStaleAfter != 2*collector.BeatInterval {
 		t.Errorf("MinStaleAfter = %v, want two beats (%v)", MinStaleAfter, 2*collector.BeatInterval)
+	}
+}
+
+// A collector that has gone away does not stop a walk of a router another one
+// still watches, whether it restarted without the router or fell silent. Two
+// that both still watch it, and two that are both gone, leave nothing to
+// choose with.
+func TestAWalkIsNotRefusedForARetiredCollector(t *testing.T) {
+	ctx := t.Context()
+	q := livenessQ(t, ctx)
+	const prefix = chtest.LivenessPrefix + "pin-"
+	sid := livenessSID(0)
+	for i, tc := range []struct {
+		name string
+		// Each collector's process start relative to its session, and the
+		// age of its last beat.
+		aStart, bStart time.Duration
+		aBeat, bBeat   time.Duration
+		want           string
+	}{
+		{"both live", -time.Second, -time.Second, beatFresh, beatFresh, ""},
+		{"a fell silent", -time.Second, -time.Second, beatOld, beatFresh, "b"},
+		{"b restarted without the router", -time.Second, time.Second, beatFresh, beatFresh, "a"},
+		{"both silent", -time.Second, -time.Second, beatOld, beatOld, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			router := fmt.Sprintf("10.253.%d.1", i)
+			name := func(c string) string { return fmt.Sprintf("%s%d-%s", prefix, i, c) }
+			at := time.Unix(0, int64(sid))
+			livenessPeer(t, ctx, q, name("a"), router, "10.253.255.1", sid, "up")
+			livenessPeer(t, ctx, q, name("b"), router, "10.253.255.1", sid, "up")
+			insertBeat(t, ctx, q, name("a"), at.Add(tc.aStart), at, tc.aBeat)
+			insertBeat(t, ctx, q, name("b"), at.Add(tc.bStart), at, tc.bBeat)
+
+			got, _, err := q.ribPin(ctx, netip.MustParseAddr(router))
+			if tc.want == "" {
+				if !errors.Is(err, ErrBadFilter) {
+					t.Errorf("ribPin answered %q, %v; want a refusal", got, err)
+				}
+				return
+			}
+			if err != nil || got != name(tc.want) {
+				t.Errorf("ribPin answered %q, %v; want %q", got, err, name(tc.want))
+			}
+		})
 	}
 }

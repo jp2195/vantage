@@ -128,42 +128,26 @@ type CollectorSummary struct {
 // route updates or LS objects are still arriving, so a collector can be
 // reading either kind of traffic briskly while its newest peer up/down
 // event sits hours in the past -- a query scoped to peer_events would call
-// that collector dead. This subquery unions all TEN history tables that
-// carry both collector_id and ts_collector, confirmed against
-// system.columns: peer_events, route_unicast, route_vpn, route_evpn,
-// eor_events, ls_events, ls_nodes, ls_links, ls_prefixes and stats_events
-// -- the identical set collection.go's own flagAllTables names, for the
-// identical reason (a table silently missing from either list is a table
-// whose freshest write goes unseen). See
-// TestCollectorsLastRowScansEveryDataTable, which guards the SQL text
-// directly, and
-// TestCollectorsLastRowAtIsTheNewestAcrossEveryTableThisCollectorWrites,
-// which proves it behaviorally against ls_nodes -- one of the three tables
-// an earlier, seven-table draft of this statement omitted.
+// that collector dead. This subquery therefore covers every table a collector
+// writes.
 //
-// It also unions the SEVEN current-state tables that carry ts_collector:
-// peer_current, route_unicast_current, route_vpn_current,
-// route_evpn_current, ls_nodes_current, ls_links_current and
-// ls_prefixes_current. eor_current is the eighth current table and is not
-// here because it has no ts_collector column; it cannot add a collector
-// either, since every collector router_state produces has a peer_current
-// row. The current tables are what keep the join below sound. router_state
-// is built from peer_current, which has no TTL, while the ten history
-// tables all expire. A collector whose session has been quiet for longer
-// than retention has no history row left at all, yet its session, routes
-// and LS objects are still current, and an INNER JOIN against a
-// history-only last_row dropped it from Collectors entirely. peer_current
-// is one of the arms, so every collector_id router_state can produce has a
-// last_row row, and the join stays INNER. See
+// It reads each table's current twin where there is one -- peers, the three
+// route families and the three link-state objects -- and history only for the
+// three without: eor_events (eor_current has no ts_collector), ls_events and
+// stats_events. A collector's newest row in a history table is always in its
+// twin too: the twin receives a copy of every row, keeps the newest of each
+// key, and is pruned only of sessions a newer one has replaced. So the answer
+// is the same as reading history, and the cost follows the size of the
+// network instead of 90 days of its changes. See
+// TestCollectorsLastRowScansEveryDataTable, which guards the SQL text, and
+// TestCollectorsLastRowAtIsTheNewestAcrossEveryTableThisCollectorWrites.
+//
+// The current tables also keep the join below sound. They have no TTL, as
+// peer_current, which router_state is built from, has none: every
+// collector_id router_state can produce has a last_row row, so the join stays
+// INNER and a collector quiet for longer than retention stays listed, with
+// the old timestamp of the last row it wrote. See
 // TestStateOlderThanRetentionIsStillCurrent.
-//
-// last_row_at stays a real timestamp in that case: the newest ts_collector
-// the archive still holds for the collector, which is the newest row it
-// ever wrote (a current row is a copy of a history row, made when that row
-// was inserted). It is old, which is the truth about a quiet collector, not
-// a stand-in for a missing value. While history still holds a collector's
-// rows, the current arms add no newer timestamp than the history arms
-// already report.
 //
 // It groups by collector_id alone, not by router: a collector's liveness is
 // not scoped to any one router it happens to also be monitoring peers on.
@@ -203,15 +187,8 @@ router_peers AS (
 last_row AS (
     SELECT collector_id, max(ts_collector) AS last_row_at
     FROM (
-        SELECT collector_id, ts_collector FROM %[1]s.peer_events
-        UNION ALL SELECT collector_id, ts_collector FROM %[1]s.route_unicast
-        UNION ALL SELECT collector_id, ts_collector FROM %[1]s.route_vpn
-        UNION ALL SELECT collector_id, ts_collector FROM %[1]s.route_evpn
-        UNION ALL SELECT collector_id, ts_collector FROM %[1]s.eor_events
+        SELECT collector_id, ts_collector FROM %[1]s.eor_events
         UNION ALL SELECT collector_id, ts_collector FROM %[1]s.ls_events
-        UNION ALL SELECT collector_id, ts_collector FROM %[1]s.ls_nodes
-        UNION ALL SELECT collector_id, ts_collector FROM %[1]s.ls_links
-        UNION ALL SELECT collector_id, ts_collector FROM %[1]s.ls_prefixes
         UNION ALL SELECT collector_id, ts_collector FROM %[1]s.stats_events
         UNION ALL SELECT collector_id, ts_collector FROM %[1]s.peer_current
         UNION ALL SELECT collector_id, ts_collector FROM %[1]s.route_unicast_current

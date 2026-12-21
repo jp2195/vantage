@@ -445,8 +445,14 @@ func TestConsumerBacksOffOnFetchFailure(t *testing.T) {
 		t.Fatalf("DeleteConsumer: %v", err)
 	}
 
-	// Give the loop time to hit the failure repeatedly, then measure how
-	// many times it actually did.
+	// The first failure takes as long as the pull request the deletion
+	// interrupted: nats.go may wait a second past its window, and a loaded
+	// machine longer. From there, give the loop time to fail repeatedly and
+	// measure how many times it did.
+	for start := time.Now(); testutil.ToFloat64(metricFetchErrors) == before &&
+		time.Since(start) < 10*time.Second; {
+		time.Sleep(10 * time.Millisecond)
+	}
 	time.Sleep(2 * time.Second)
 	runCancel()
 	select {
@@ -460,7 +466,7 @@ func TestConsumerBacksOffOnFetchFailure(t *testing.T) {
 		t.Fatal("metricFetchErrors did not increment -- the fetch failure was never observed")
 	}
 	// Backoff starts at minInsertBackoff (250ms) and doubles, so the
-	// schedule predicts roughly 4 failures in 2s (250+500+1000+... sums to
+	// schedule predicts roughly 4 more failures in 2s (250+500+1000+... sums to
 	// ~1.75s of sleep by the 4th). 10 is generous headroom above that,
 	// while still being far below the many hundreds or thousands a genuine
 	// busy loop would produce in the same window -- comfortably separating

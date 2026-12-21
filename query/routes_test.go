@@ -225,7 +225,7 @@ func TestRoutesReportsARouteObservedUnderARibPeerEventsNeverRecorded(t *testing.
 	// fixture's own peer_events data supports (rib = in_pre), never a second
 	// row for in_post that peer_state was never asked to produce. The
 	// in_post route above is real and reported by Routes, but Peer.Routes on
-	// the in_pre row must not silently absorb it either -- route_counts is
+	// the in_pre row must not silently absorb it either -- the count is
 	// itself scoped per rib, and this fixture's one route lives under a rib
 	// peer_state has no row for, so it has nowhere to attach and correctly
 	// reports 0, not 1.

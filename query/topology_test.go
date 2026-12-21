@@ -563,7 +563,7 @@ func seedTopoVPNRouter(t *testing.T, ctx context.Context, q *Q) {
 // `65080 65081 65081 65082`, the route_vpn twin of seedTopoPrependRouter.
 //
 // The twin is not redundant. The prepending correction lives in
-// topologyEdgesSQL and topologyNodesSQL, which all three families share, so a
+// topologyGraphSQL, which all three families share, so a
 // reader can argue that testing it once tests it everywhere -- and that
 // argument is exactly what a fixture is for, because it is only true while
 // the text stays shared. If a future change splits the edge SELECT per
@@ -1564,7 +1564,7 @@ func TestTopologyPredicatesMatchRoutesWhereverBothCanAnswer(t *testing.T) {
 		{"a prefix alone", RouteFilter{Prefix: "10.0.0.0/24"}},
 		{"a prefix with every narrowing dimension", RouteFilter{
 			Prefix: "10.0.0.0/24", Family: "ipv4u", Router: router,
-			Peer: peer, RIB: "in_pre"}},
+			Peer: peer, PeerRD: "65000:1", RIB: "in_pre"}},
 		{"covers alone", RouteFilter{Covers: "10.0.0.1"}},
 		{"covers with a router and a peer", RouteFilter{
 			Covers: "2001:db8::1", Router: router, Peer: peer}},
@@ -1738,9 +1738,8 @@ func TestTopologyUnicastRefusesAnUnscopedFilter(t *testing.T) {
 // TestTopologyStatementBindsEveryPlaceholder is the arity guard, and it is
 // here for the reason TestRoutesSemiJoinBindsEveryPlaceholder is there:
 // clickhouse-go silently DISCARDS a surplus argument rather than raising,
-// which binds every later value one position early. Topology runs the same
-// argument list against THREE statements, so a miscount here is three wrong
-// answers rather than one -- and now against three FAMILIES, so it is nine.
+// which binds every later value one position early. One statement
+// text serves three FAMILIES, so a miscount here is three wrong answers.
 //
 // The VPN and EVPN cases are not decoration beside the unicast ones. They are
 // the only thing here that would catch TopologyVPN passing w.values() where
@@ -1749,15 +1748,8 @@ func TestTopologyUnicastRefusesAnUnscopedFilter(t *testing.T) {
 func TestTopologyStatementBindsEveryPlaceholder(t *testing.T) {
 	check := func(t *testing.T, cte string, args []any) {
 		t.Helper()
-		for _, tail := range []struct{ name, sql string }{
-			{"edges", topologyEdgesSQL},
-			{"nodes", topologyNodesSQL},
-			{"routes", topologyRoutesSQL},
-		} {
-			if n := strings.Count(cte+tail.sql, "?"); n != len(args) {
-				t.Errorf("%s statement has %d placeholders, %d values bound",
-					tail.name, n, len(args))
-			}
+		if n := strings.Count(cte+topologyGraphSQL, "?"); n != len(args) {
+			t.Errorf("the statement has %d placeholders, %d values bound", n, len(args))
 		}
 	}
 
@@ -2378,8 +2370,7 @@ func seedTopoDualCollectorRouter(t *testing.T, ctx context.Context, q *Q) {
 // dual-collector route being counted twice, the one instance of that
 // defect class that is server-side.
 //
-// topologyEdgesSQL's own doc comment defines the column: "`routes` is
-// defined as route identities". The identity it counts with,
+// topologyGraphSQL counts route identities. The identity it groups by,
 // unicastRoutesKey, LEADS WITH collector_id -- so one route two collectors
 // both carry is two identities, and a graph node on a dual-homed router
 // reports twice the routes it holds. The AS paths screen states "counted

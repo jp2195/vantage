@@ -1346,7 +1346,7 @@ func createTableStatement(t *testing.T, ddl, qualified string) string {
 // because its rows are already unique by (router, peer, rib, session,
 // family) and, more importantly, because a ReplacingMergeTree here would
 // invite the same "count() is wrong until the next merge" hazard that
-// route_counts needs uniqExact to work around -- for a table whose entire
+// peersSQL needs FINAL to work around -- for a table whose entire
 // purpose is to be counted and joined against.
 func TestEORTableIsNotAReplacingMergeTree(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join("..", "deploy", "clickhouse", "schema.sql"))

@@ -421,7 +421,12 @@ func (q *Q) LSNodesPage(ctx context.Context, f LSNodeFilter) ([]LSNode, *RIBCurs
 		}
 	}
 
-	collector, sid, last, err := ribCursorScope(ctx, q, f.Cursor, RIBScope{Router: f.Router, Peer: f.Peer, PeerRD: f.PeerRD, RIB: f.RIB})
+	scope := RIBScope{Router: f.Router, Peer: f.Peer, PeerRD: f.PeerRD, RIB: f.RIB}
+	cur, err := q.PinTo(ctx, scope, f.Cursor, f.Collector)
+	if err != nil {
+		return nil, nil, err
+	}
+	collector, sid, last, err := ribCursorScope(ctx, q, cur, scope)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -762,7 +767,12 @@ func (q *Q) LSPrefixesPage(ctx context.Context, f LSPrefixFilter) ([]LSPrefix, *
 		}
 	}
 
-	collector, sid, last, err := ribCursorScope(ctx, q, f.Cursor, RIBScope{Router: f.Router, Peer: f.Peer, PeerRD: f.PeerRD, RIB: f.RIB})
+	scope := RIBScope{Router: f.Router, Peer: f.Peer, PeerRD: f.PeerRD, RIB: f.RIB}
+	cur, err := q.PinTo(ctx, scope, f.Cursor, f.Collector)
+	if err != nil {
+		return nil, nil, err
+	}
+	collector, sid, last, err := ribCursorScope(ctx, q, cur, scope)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1427,7 +1437,12 @@ func (q *Q) LSLinksPage(ctx context.Context, f LSLinkFilter) ([]LSLink, *RIBCurs
 		}
 	}
 
-	collector, sid, last, err := ribCursorScope(ctx, q, f.Cursor, RIBScope{Router: f.Router, Peer: f.Peer, PeerRD: f.PeerRD, RIB: f.RIB})
+	scope := RIBScope{Router: f.Router, Peer: f.Peer, PeerRD: f.PeerRD, RIB: f.RIB}
+	cur, err := q.PinTo(ctx, scope, f.Cursor, f.Collector)
+	if err != nil {
+		return nil, nil, err
+	}
+	collector, sid, last, err := ribCursorScope(ctx, q, cur, scope)
 	if err != nil {
 		return nil, nil, err
 	}

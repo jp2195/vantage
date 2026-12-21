@@ -154,9 +154,8 @@ type HistoryFilter struct {
 	// substituting a silent one-hour default would answer a DIFFERENT
 	// question than the caller wrote.
 	//
-	// What bounds the answer in that case is Prefix, which is required, and
-	// route_unicast's own 90-day TTL. Neither is a page limit; a caller that
-	// wants one bounds it with Since.
+	// What bounds the answer in that case is Prefix, which is required,
+	// route_unicast's own 90-day TTL, and Limit.
 	Since time.Time
 
 	// Router, Peer and RIB mean exactly what RouteFilter's do, and are each
@@ -171,6 +170,13 @@ type HistoryFilter struct {
 	// PeerRD narrows Peer to one routing instance; see RIBScope.PeerRD.
 	PeerRD string
 	RIB    string
+
+	// Limit is the most events to return, the newest first. 0 means every
+	// one, which only a Go caller can ask for: the API always sets it, and
+	// reports how many events matched beside the ones it returned (see
+	// CountRouteHistory). A flapping prefix in a full-table fleet has
+	// millions.
+	Limit int
 }
 
 // predicates renders hf against historySQL's own `r` alias, the same alias
@@ -225,7 +231,7 @@ func (hf HistoryFilter) check() error {
 	if hf.Prefix == "" {
 		return fmt.Errorf("%w: RouteHistory needs a Prefix -- /v1/routes/history "+
 			"documents prefix= as required, and an unbounded event dump is not a "+
-			"question this surface answers: it has no cursor, no page limit and no "+
+			"question this surface answers: it has no cursor and no "+
 			"session pin, and route_unicast holds every announcement and withdrawal "+
 			"the fleet produced over the history retention (90 days by default)", ErrBadFilter)
 	}
@@ -294,8 +300,8 @@ func (hf HistoryFilter) check() error {
 // RouteHistory's scan loop) rather than surfaced on HistoryEvent -- see that
 // type's own doc comment for why.
 //
-// %[1]s is the database name and %[2]s the whole filter rendering, spliced at
-// one point. It is clause() rather than where(), because this statement has
+// %[1]s is the database name, %[3]s the LIMIT, and %[2]s the whole filter
+// rendering, spliced at one point. It is clause() rather than where(), because this statement has
 // no predicate of its own to hang an AND on -- and it is never empty in
 // practice, since HistoryFilter.Prefix is required and renders
 // unconditionally.
@@ -307,7 +313,20 @@ SELECT DISTINCT
     r.next_hop, r.as_path, r.stream_seq
 FROM %[1]s.route_unicast r
 %[2]s
-ORDER BY r.ts_collector DESC, r.seq DESC, r.stream_seq DESC`
+ORDER BY r.ts_collector DESC, r.seq DESC, r.stream_seq DESC%[3]s`
+
+// historyCountSQL counts what historySQL would return without its LIMIT. It
+// drops next_hop and as_path, the two wide columns: the ones left already tell
+// any two events apart, since they contain the table's own sort key.
+const historyCountSQL = `
+SELECT count() FROM (
+    SELECT DISTINCT
+        r.ts_collector, r.ts_router, r.seq, r.session_id,
+        r.router_ip, r.peer_ip, r.peer_rd, r.collector_id,
+        r.rib, r.family, r.prefix, r.path_id, r.is_withdraw, r.stream_seq
+    FROM %[1]s.route_unicast r
+    %[2]s
+)`
 
 // RouteHistory reports the event timeline for one exact prefix, newest first:
 // every announcement and every withdrawal route_unicast holds for it, in the
@@ -381,7 +400,11 @@ func (q *Q) RouteHistory(ctx context.Context, f HistoryFilter) ([]HistoryEvent, 
 		return nil, err
 	}
 	w := f.predicates()
-	rows, err := q.conn.Query(ctx, fmt.Sprintf(historySQL, q.db, w.clause()), w.values()...)
+	limit := ""
+	if f.Limit > 0 {
+		limit = fmt.Sprintf("\nLIMIT %d", f.Limit)
+	}
+	rows, err := q.conn.Query(ctx, fmt.Sprintf(historySQL, q.db, w.clause(), limit), w.values()...)
 	if err != nil {
 		return nil, fmt.Errorf("query route history: %w", err)
 	}
@@ -432,4 +455,17 @@ func (q *Q) RouteHistory(ctx context.Context, f HistoryFilter) ([]HistoryEvent, 
 		out = append(out, e)
 	}
 	return out, rows.Err()
+}
+
+// CountRouteHistory is how many events f matches, whatever f.Limit is.
+func (q *Q) CountRouteHistory(ctx context.Context, f HistoryFilter) (uint64, error) {
+	if err := f.check(); err != nil {
+		return 0, err
+	}
+	w := f.predicates()
+	var n uint64
+	if err := q.conn.QueryRow(ctx, fmt.Sprintf(historyCountSQL, q.db, w.clause()), w.values()...).Scan(&n); err != nil {
+		return 0, fmt.Errorf("count route history: %w", err)
+	}
+	return n, nil
 }

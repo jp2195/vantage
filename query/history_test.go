@@ -653,7 +653,8 @@ func TestHistoryFilterRendersOnlyWhatWasAsked(t *testing.T) {
 		PeerRD: "65000:9",
 		RIB:    "in_pre",
 	}
-	if got, want := len(all.predicates().conds), reflect.TypeFor[HistoryFilter]().NumField(); got != want {
+	// Limit is the one field that is not a condition.
+	if got, want := len(all.predicates().conds), reflect.TypeFor[HistoryFilter]().NumField()-1; got != want {
 		t.Errorf("predicates() rendered %d conditions for a HistoryFilter with "+
 			"all %d fields set", got, want)
 	}

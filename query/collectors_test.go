@@ -323,28 +323,18 @@ func TestCollectorsLastRowAtIsTheNewestAcrossEveryTableThisCollectorWrites(t *te
 
 // TestCollectorsLastRowScansEveryDataTable is the SQL-text regression
 // guard for the same fact TestCollectorsLastRowAtIsTheNewestAcrossEveryTableThisCollectorWrites
-// proves behaviorally for one table. last_row unions seventeen tables: the
-// ten history tables that carry both collector_id and ts_collector
-// (confirmed against system.columns, and matching collection.go's own
-// flagAllTables, built for the identical reason -- a table silently missing
-// from either list is a table whose freshest write goes unseen), and the
-// seven current-state tables that carry ts_collector, which keep a
-// collector listed after every one of its history rows has expired (see
-// TestStateOlderThanRetentionIsStillCurrent). Checking the SQL text is this
-// package's own established defense for an invariant a result-based test
-// could pass while quietly narrowing -- see
-// TestRoutersUsesAnySidBecauseCurAndThisGroupByAgree. The behavioral tests
-// cannot tell a history arm from its current twin: every row inserted into
-// a history table also lands in its current table, so deleting one of the
-// pair leaves them green.
+// proves behaviorally for one table. last_row reads the seven current-state
+// tables that carry ts_collector and the three history tables that have no
+// such twin; together they cover every table a collector writes (compare
+// collection.go's flagAllTables). A table missing here is one whose freshest
+// write goes unseen. Checking the SQL text is this package's own established
+// defense for an invariant a result-based test could pass while quietly
+// narrowing -- see TestRoutersUsesAnySidBecauseCurAndThisGroupByAgree.
 //
 // The needle is the last_row ARM's own text, not a bare "FROM %[1]s.<table>".
 // collectorsSQL embeds peerStateCTE and peerUpCTE, which read FROM
-// %[1]s.peer_current for their own unrelated reasons, and peerStateCTE read
-// FROM %[1]s.peer_events the same way when it was the peer table: a bare
-// needle for either was satisfied by those CTEs alone, and deleting the
-// peer_events arm from last_row once left this guard GREEN. The
-// peer_current arm is load-bearing twice over -- router_state is built
+// %[1]s.peer_current for their own unrelated reasons, so a bare needle would
+// be satisfied by those CTEs alone. The peer_current arm is load-bearing twice over -- router_state is built
 // from peer_current, so that arm is what guarantees every collector
 // router_state can produce has a last_row row, which is the premise of the
 // outer INNER JOIN (see collectorsSQL's own doc comment). Mutation-checked
@@ -354,9 +344,7 @@ func TestCollectorsLastRowScansEveryDataTable(t *testing.T) {
 	// without a UNION ALL prefix, so reordering the arms in collectorsSQL
 	// means reordering this list with them.
 	want := []string{
-		"peer_events", "route_unicast", "route_vpn", "route_evpn",
-		"eor_events", "ls_events", "ls_nodes", "ls_links", "ls_prefixes",
-		"stats_events",
+		"eor_events", "ls_events", "stats_events",
 		"peer_current", "route_unicast_current", "route_vpn_current",
 		"route_evpn_current", "ls_nodes_current", "ls_links_current",
 		"ls_prefixes_current",

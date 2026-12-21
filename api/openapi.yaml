@@ -424,12 +424,19 @@ paths:
         - $ref: "#/components/parameters/peer"
         - $ref: "#/components/parameters/peerRD"
         - $ref: "#/components/parameters/rib"
+        - $ref: "#/components/parameters/limit"
       responses:
         "200":
           description: >
             Raw events, newest first, NOT current-state-deduplicated: history
             is the one surface where withdrawals and superseded announcements
             are the payload, not noise.
+
+            Capped at limit= -- default 1000, clamped to the daemon's
+            max_page -- keeping the newest. meta.total_matched carries how
+            many events the window holds, with a "truncated" warning when the
+            cap applied; there is no cursor, so narrow since=, router= or
+            peer= to see the older ones.
           content:
             application/json:
               schema:
@@ -767,6 +774,7 @@ paths:
         - $ref: "#/components/parameters/peer"
         - $ref: "#/components/parameters/peerRD"
         - $ref: "#/components/parameters/rib"
+        - $ref: "#/components/parameters/lsCollector"
         - $ref: "#/components/parameters/protocol"
         - $ref: "#/components/parameters/area"
         - $ref: "#/components/parameters/lsASN"
@@ -817,6 +825,7 @@ paths:
         - $ref: "#/components/parameters/peer"
         - $ref: "#/components/parameters/peerRD"
         - $ref: "#/components/parameters/rib"
+        - $ref: "#/components/parameters/lsCollector"
         - $ref: "#/components/parameters/protocol"
         - $ref: "#/components/parameters/area"
         - $ref: "#/components/parameters/lsASN"
@@ -869,6 +878,7 @@ paths:
         - $ref: "#/components/parameters/peer"
         - $ref: "#/components/parameters/peerRD"
         - $ref: "#/components/parameters/rib"
+        - $ref: "#/components/parameters/lsCollector"
         - $ref: "#/components/parameters/protocol"
         - $ref: "#/components/parameters/area"
         - $ref: "#/components/parameters/lsASN"
@@ -1628,6 +1638,8 @@ components:
         rather than one. With no collector named, a router two collectors
         monitor is a 400 -- deliberately, because picking one silently is
         the failure this parameter exists to replace.
+        A collector whose view of the router has ended (its peers read
+        view_lost or stale) does not count while another's has not.
 
         Naming a collector that does not monitor this router is also a 400,
         rather than an empty page: an empty page says "this peer carries
@@ -1638,6 +1650,20 @@ components:
         switch collectors, drop the cursor and start that collector's walk
         from the beginning -- a position from one collector's walk means
         nothing in another's.
+      schema: { type: string }
+    lsCollector:
+      name: collector
+      in: query
+      required: false
+      description: >
+        Only this collector's view, for a router more than one monitors.
+
+        A scoped, paginated walk (router= and peer=, no node-identity
+        narrowing) is pinned to one collector's session exactly as /v1/rib/*
+        is, with the same rules: see that collector= parameter for when it is
+        required and what a cursor from another collector's walk gets. Every
+        other request answers for all collectors when this is absent, and an
+        empty answer when it names one that reported nothing.
       schema: { type: string }
     cursor:
       name: cursor

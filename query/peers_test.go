@@ -342,7 +342,7 @@ func TestPeersEVPNFamilyLiteralMatchesSubjectsFamilyToken(t *testing.T) {
 // itself and shows WHICH peers each collector's current session actually
 // carries. Both surfaces read the same cur and peer_state (see
 // peerStateCTE), and peersSQL threads collector_id through three more joins
-// of its own (peer_up, dump_map, route_counts), none of which can be right
+// of its own (peer_up, dump_map), none of which can be right
 // while the CTE beneath them is keyed on router alone.
 //
 // The two tests do not fail together on every mis-scoping, though, and that
@@ -400,7 +400,7 @@ func TestPeersReportsEachCollectorsOwnView(t *testing.T) {
 // TestPeersStatementBindsEveryPlaceholder holds peersSQL to the one-`?`-one-
 // value invariant TestFiltersBindsEveryPlaceholderExactlyOnce holds the
 // builder to. The builder cannot enforce it here on its own: peersSQL splices
-// one rendering in at seven separate positions via fmt.Sprintf's indexed
+// one rendering in at five separate positions via fmt.Sprintf's indexed
 // verbs, so the statement's placeholder count and peersStatement's own
 // hand-ordered argument list are two things that have to agree.
 //
@@ -413,7 +413,7 @@ func TestPeersReportsEachCollectorsOwnView(t *testing.T) {
 // arguments, but a SURPLUS argument is discarded without a word -- its
 // bindPositional (v2.48.0) checks only for too few. And fmt, which does
 // normally report a surplus as %!(EXTRA ...), suppresses that check for any
-// format string using indexed verbs; peersSQL uses %[1]s through %[4]s
+// format string using indexed verbs; peersSQL uses %[1]s through %[3]s
 // throughout, so it is exempt. Verified directly: fmt.Sprintf("x %[1]s y
 // %[3]s", "db", "unused", "outer") returns "x db y outer" with no EXTRA,
 // while the same surplus against a non-indexed "x %s" returns
@@ -421,17 +421,15 @@ func TestPeersReportsEachCollectorsOwnView(t *testing.T) {
 //
 // So deleting one %[2]s from peersSQL while leaving its entry in
 // peersStatement's list left the entire query suite green. That mutation is
-// harmless today only because all seven values are the same address; the
-// moment Peers grows a second optional filter, a mismatch would shift
-// bindings and answer a question nobody asked. This test is what fails
-// instead.
+// harmless only while every value is the same address; with a rib set too, a
+// mismatch shifts the bindings and answers a question nobody asked. This test
+// is what fails instead.
 //
 // All four cases matter, and the count is not one number any more. Each of
-// the seven insertion points contributes one placeholder PER SET FIELD, so
-// the router-only and rib-only shapes are both 7, both filters together are
-// 14, and the empty filter is 0 -- every predicate vanishing rather than
-// leaving the fourteen that an earlier "match everything" sentinel bound
-// one value to. Asserting the two single-filter shapes separately, not
+// the five insertion points contributes one placeholder PER SET FIELD, so
+// the router-only and rib-only shapes are both 5, both filters together are
+// 10, and the empty filter is 0 -- every predicate vanishing rather than
+// leaving a "match everything" sentinel behind. Asserting the two single-filter shapes separately, not
 // just the extremes, is what catches an insertion point that renders one
 // filter and forgets the other.
 func TestPeersStatementBindsEveryPlaceholder(t *testing.T) {
@@ -441,9 +439,9 @@ func TestPeersStatementBindsEveryPlaceholder(t *testing.T) {
 		f    PeerFilter
 		want int
 	}{
-		{"one router", PeerFilter{Router: router}, 7},
-		{"one rib", PeerFilter{RIB: "in_pre"}, 7},
-		{"router and rib", PeerFilter{Router: router, RIB: "in_pre"}, 14},
+		{"one router", PeerFilter{Router: router}, 5},
+		{"one rib", PeerFilter{RIB: "in_pre"}, 5},
+		{"router and rib", PeerFilter{Router: router, RIB: "in_pre"}, 10},
 		{"every router, every rib", PeerFilter{}, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -458,7 +456,7 @@ func TestPeersStatementBindsEveryPlaceholder(t *testing.T) {
 			}
 			if n != tc.want {
 				t.Errorf("%d placeholders, want %d -- peersSQL splices its "+
-					"filter at seven insertion points, each of which "+
+					"filter at five insertion points, each of which "+
 					"contributes exactly one placeholder for every field "+
 					"PeerFilter actually sets and none for a field it does "+
 					"not", n, tc.want)
@@ -487,8 +485,8 @@ func TestPeersStatementBindsEveryPlaceholder(t *testing.T) {
 // rows and only the count betrays it, while unscoped it returns every rib in
 // the database.
 //
-// Only ONE of peersSQL's seven insertion points can fail this test -- the
-// final WHERE. The other six are pure narrowing (see peersSQL's own doc
+// Only ONE of peersSQL's five insertion points can fail this test -- the
+// final WHERE. The other four are pure narrowing (see peersSQL's own doc
 // comment), so deleting the rib predicate from any of them changes how much
 // the statement reads and nothing about its answer;
 // TestPeersStatementBindsEveryPlaceholder is what holds those in place.

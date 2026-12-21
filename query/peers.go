@@ -10,9 +10,7 @@ import (
 // (collector, router, peer, rib) granularity and left-joins dump_map -- the
 // per-family dump progress built from eor_events and the three route tables
 // -- to decide DumpStates. It also joins peer_up (see peerUpCTE) to decide
-// whether route_counts' own (collector, router, peer, rib)-scoped route
-// count reaches the output at all -- see route_counts' own doc comment
-// below for why that has to be peer_up and not peer_state.state.
+// whether the route count reaches the output at all.
 //
 // dump_families is the family universe: every family this (router, peer,
 // rib, session) has any evidence for at all, from a marker in eor_events or
@@ -72,35 +70,11 @@ import (
 // place built to end it.
 //
 // dump_families' branches each carry the same (router, rib) predicate
-// peer_state is filtered by below, rather than aggregating whole tables and
-// relying on the outer WHERE to narrow them after the fact. At the
-// archive's present size that distinction is free; the route tables carry a
-// 90-day TTL and no upper bound otherwise, and this CTE has no reason to
-// scan rows for routers or ribs Peers was never asked about.
-//
-// That predicate is a filters rendering spliced in at %[2]s rather than the
-// `(? = toIPv6('::') OR router_ip = ?)` sentinel it used to be. Only ONE of
-// this statement's seven insertion points decides what Peers returns -- the
-// final WHERE on peer_state. The four dump_families branches, rs and
-// route_counts' own outer WHERE are pure narrowing: every one of them feeds
-// a join keyed on (collector_id, router_ip, peer_ip, rib, ...), so rows for
-// another router or another rib cannot reach the output through them
-// whether they are filtered or not. Deleting any of those six changes how
-// much this statement reads and nothing about its answer, so no test that
-// inspects a RESULT can go red on their removal -- verified by deleting each
-// of them and running the suite. TestPeersStatementBindsEveryPlaceholder is
-// what holds them in place instead, by asserting the count of insertion
-// points rather than an answer that does not depend on them.
-//
-// What the sentinel's removal buys on the UNFILTERED path is one per-row
-// comparison and fourteen hand-counted placeholders, and it is worth being
-// exact about that because the tempting larger claim is wrong. Peers(ctx,
-// PeerFilter{}) renders every one of the seven to the empty string, so
-// route_counts still aggregates the whole of route_unicast and the LEFT
-// JOIN route_counts hash side is still built over all of it -- exactly as
-// it was under the sentinel. That cost is structural to an unfiltered
-// /v1/peers; nothing here changes it, and nothing here should be
-// read as claiming otherwise.
+// peer_state is filtered by below, spliced in at %[2]s, so a request for one
+// router reads one router's routes. Those four insertion points are pure
+// narrowing: the join to peer_state decides what is returned, so removing one
+// changes how much is read and nothing about the answer. No test on a result
+// can catch that; TestPeersStatementBindsEveryPlaceholder counts them instead.
 //
 // dump_map is the second aggregation level: one row per (collector, router,
 // peer, rib, session) whose states column is already the Map(String, String)
@@ -131,85 +105,39 @@ import (
 //
 // Every CTE here carries collector_id through its own GROUP BY and joins
 // to peer_state on it, for the reason peerStateCTE's doc comment gives:
-// session identity is (collector, router), so a dump_families family, a
-// dump_map entry and a route_counts tally each belong to the collector that
-// observed them. Threading it through the aggregations rather than only
+// session identity is (collector, router), so a dump_families family and a
+// dump_map entry each belong to the collector that observed them. Threading it through the aggregations rather than only
 // through the final join is what keeps that true -- a dump_map keyed on
 // (router, peer, rib, session) alone would merge two collectors' family
 // evidence into one map before any join could tell them apart.
 //
-// route_counts is Peer.Routes: how many (prefix, path_id) keys this
-// (router, peer, rib)'s current session is currently advertising. It stays
-// unicast-only and unchanged by the per-family split -- Peer.Routes is
-// documented as a unicast route-key count -- and it is the one place in
-// this package where omitting FINAL is not, on its own, enough (see this
-// package's own doc comment): a redelivered envelope leaves two
-// byte-identical route_unicast rows until the next merge collapses them,
-// and ReplacingMergeTree's guarantee that they collapse is a promise about
-// eventually, not about the moment a query runs. count() over those two
-// rows is 2; the route is 1. uniqExact((r.prefix, r.path_id)) is what makes
-// the count correct regardless of merge timing, because it dedupes on the
-// row's own identity rather than trusting the storage engine to have
-// already done so -- see
-// TestRouteCountsAreCorrectWithUnmergedDuplicatesPresent, which defeats
-// merges outright (SYSTEM STOP MERGES) to keep this hazard from being
-// silently fixed out from under the test the way it was fixed out from
-// under an earlier measurement.
+// Peer.Routes is dump_map.routes: how many unicast routes this (router, peer,
+// rib)'s current session is advertising. It is counted in dump_families'
+// unicast branch, on the same pass that finds which families have routes, and
+// stays unicast-only because Peer.Routes is documented as a unicast count.
 //
-// route_counts carries no end_of_rib predicate any more, and needs none:
-// end-of-RIB markers left route_unicast for eor_events, so route_unicast
-// now contains only routes. That predicate used to be the difference
-// between Peer.Routes counting a peer's routes and counting its routes plus
-// one phantom for every finished dump; deleting the column is what makes
-// forgetting it impossible rather than merely tested for.
+// That branch reads route_unicast_current FINAL, the one route table read in
+// this package that does. The count needs exactly one row per route, the
+// newest, and ReplacingMergeTree(seq) on this table's key is that definition:
+// FINAL gives it whether or not the background merge has run, so a
+// redelivered envelope counts once (see
+// TestRouteCountsAreCorrectWithUnmergedDuplicatesPresent) and a withdrawn
+// route counts zero. Resolving it in the query instead, with argMax grouped
+// by route, holds every route of the fleet in memory at once: 1.6 GiB for a
+// million routes, on a call the UI polls, against under 100 MiB for FINAL,
+// which merges rows already in key order. See docs/measurements.md, "Peers
+// cost".
 //
-// rs resolves is_withdraw the way routesSQL's own live_is_withdraw does --
-// argMax(is_withdraw, (seq, stream_seq)), the route key's newest
-// observation, never a raw is_withdraw = 0 filter (a route that was
-// advertised and later withdrawn still has its advertise row sitting in
-// route_unicast; filtering rows by their own is_withdraw value keeps that
-// row instead of resolving what the key's current state actually is). But
-// rs cannot be folded into routesSQL's own shape here: routesSQL's HAVING
-// live_is_withdraw = 0 runs on a query already GROUPed to one row per route
-// key, which is exactly the collapse this CTE cannot afford to do before
-// uniqExact sees the raw rows -- grouping by route key first would dedupe
-// this pair of redelivered rows down to one before the redelivery hazard
-// above ever became visible, and the count() vs uniqExact() mutation a
-// test exists to catch would stop failing for a reason that has nothing to
-// do with the query being correct. So rs is joined in as a second,
-// finer-grained pass instead: it resolves each route key's live withdraw
-// state without collapsing route_counts' own FROM, and the duplicate rows
-// this CTE is built to survive stay duplicated all the way to its own
-// GROUP BY.
+// A peer that is down reports no routes, though the rows it advertised are
+// still in the table under this same session: servedGate, on peer_up rather
+// than peer_state, decides that, for the reason routesSQL and vpnRoutesSQL
+// gate on it (see peerUpCTE). peer_up is INNER-joined because it always
+// matches: it and peer_state are both derived from the same peer_current rows
+// through the same cur, at different granularities.
 //
-// rs is an INNER JOIN, not a LEFT JOIN like dump_map: rs is grouped from
-// the same table with the same (router, rib) predicate as r and no further filter,
-// so every row r's own WHERE can ever select already has a matching group
-// in rs by construction -- there is no unmatched case for coalesce to
-// guard, unlike dump_map, which genuinely has no row at all for a peer with
-// zero route and marker activity.
-//
-// route_counts is joined into the final SELECT below on the current
-// session and on servedGate (peer_state.sid, in the LEFT JOIN's own ON
-// clause rather than the outer WHERE, and peer_up.state, not
-// peer_state.state): a down peer reports Routes = 0 via coalesce's
-// default, the same "a down peer contributes nothing" rule Routes(ctx,
-// prefix) already enforces, even though the row it advertised before going
-// down is still sitting in route_unicast for this same current session.
-// peer_up, not peer_state, is what decides "down" here for the identical
-// reason routesSQL and vpnRoutesSQL both gate route survival on peer_up
-// (see peerStateCTE's and peerUpCTE's own doc comments): route_counts is
-// itself already scoped to (router, peer, rib) via its own GROUP BY, so a
-// route counted here is still attributed to the one existing peer_state
-// row for that exact rib -- this join changes only whether that count
-// reaches the output at all, from a rib-scoped up/down check to a
-// peer-scoped one. peer_up is INNER-joined into FROM peer_state (not LEFT)
-// because it is guaranteed to match: peer_up and peer_state are both
-// derived from the same peer_current rows via the same cur, just grouped at
-// different granularities, so any (router, peer, rib) that peer_state
-// produces a row for already implies peer_current has at least one row for
-// that (router, peer) -- which is exactly what peer_up requires to have a
-// row of its own.
+// Every branch reads its collector and router's current session only
+// (inCurrentSession), a prefix of each current table's primary key, so
+// sessions that ended and were not purged cost nothing.
 //
 // dump_families' first branch reads eor_current, not eor_events: eor_current
 // has no TTL, so a session's dump-completion markers stay resolvable here
@@ -220,27 +148,28 @@ import (
 const peersSQL = "WITH " + peerStateCTE + peerUpCTE + `,
 dump_families AS (
     SELECT collector_id, router_ip, peer_ip, peer_rd, rib, session_id, peer_session, fam,
-           max(is_marker) AS marked
+           max(is_marker) AS marked,
+           sum(is_live)   AS live
     FROM (
         SELECT collector_id, router_ip, peer_ip, peer_rd, rib, session_id, peer_session,
-               CAST(family AS String) AS fam, 1 AS is_marker
+               CAST(family AS String) AS fam, 1 AS is_marker, 0 AS is_live
         FROM (SELECT * FROM %[1]s.eor_current WHERE family != 'ls') eor_no_ls
-        %[2]s
+        WHERE ` + inCurrentSession + `%[2]s
         UNION ALL
         SELECT collector_id, router_ip, peer_ip, peer_rd, rib, session_id, peer_session,
-               CAST(family AS String) AS fam, 0 AS is_marker
-        FROM %[1]s.route_unicast_current
-        %[2]s
+               CAST(family AS String) AS fam, 0 AS is_marker, toUInt64(is_withdraw = 0) AS is_live
+        FROM %[1]s.route_unicast_current FINAL
+        WHERE ` + inCurrentSession + `%[2]s
         UNION ALL
         SELECT collector_id, router_ip, peer_ip, peer_rd, rib, session_id, peer_session,
-               CAST(family AS String) AS fam, 0 AS is_marker
+               CAST(family AS String) AS fam, 0 AS is_marker, 0 AS is_live
         FROM %[1]s.route_vpn_current
-        %[2]s
+        WHERE ` + inCurrentSession + `%[2]s
         UNION ALL
         SELECT collector_id, router_ip, peer_ip, peer_rd, rib, session_id, peer_session,
-               'evpn' AS fam, 0 AS is_marker
+               'evpn' AS fam, 0 AS is_marker, 0 AS is_live
         FROM %[1]s.route_evpn_current
-        %[2]s
+        WHERE ` + inCurrentSession + `%[2]s
     )
     GROUP BY collector_id, router_ip, peer_ip, peer_rd, rib, session_id, peer_session, fam
 ),
@@ -249,29 +178,10 @@ dump_map AS (
            mapFromArrays(
                groupArray(fam),
                groupArray(if(marked = 1, 'complete', 'dumping'))
-           ) AS states
+           )         AS states,
+           sum(live) AS routes
     FROM dump_families
     GROUP BY collector_id, router_ip, peer_ip, peer_rd, rib, session_id, peer_session
-),
-route_counts AS (
-    SELECT r.collector_id, r.router_ip, r.peer_ip, r.peer_rd, r.rib, r.session_id, r.peer_session,
-           uniqExact((r.prefix, r.path_id)) AS n
-    FROM %[1]s.route_unicast_current r
-    INNER JOIN (
-        SELECT collector_id, router_ip, peer_ip, peer_rd, rib, session_id, peer_session, prefix, path_id,
-               argMax(is_withdraw, (seq, stream_seq)) AS live_is_withdraw
-        FROM %[1]s.route_unicast_current
-        %[2]s
-        GROUP BY collector_id, router_ip, peer_ip, peer_rd, rib, session_id, peer_session, prefix, path_id
-    ) rs
-        ON rs.collector_id = r.collector_id AND rs.router_ip = r.router_ip
-       AND rs.peer_ip = r.peer_ip
-       AND rs.peer_rd = r.peer_rd
-       AND rs.rib = r.rib AND rs.session_id = r.session_id
-       AND rs.peer_session = r.peer_session
-       AND rs.prefix = r.prefix AND rs.path_id = r.path_id
-    WHERE rs.live_is_withdraw = 0%[3]s
-    GROUP BY r.collector_id, r.router_ip, r.peer_ip, r.peer_rd, r.rib, r.session_id, r.peer_session
 )
 SELECT
     peer_state.router_ip    AS router_ip,
@@ -283,7 +193,7 @@ SELECT
     peer_state.state        AS state,
     peer_state.asn          AS peer_asn,
     ` + dumpStatesExpr + ` AS dump_states,
-    coalesce(route_counts.n, 0) AS routes,
+    if(` + servedGate + `, coalesce(dump_map.routes, 0), 0) AS routes,
     peer_state.hold_time        AS hold_time,
     peer_state.hold_time_seen   AS hold_time_seen,
     peer_state.mp_families      AS mp_families,
@@ -306,16 +216,7 @@ LEFT JOIN dump_map
    AND dump_map.rib = peer_state.rib
    AND dump_map.session_id = peer_state.sid
    AND dump_map.peer_session = peer_up.peer_session
-LEFT JOIN route_counts
-    ON route_counts.collector_id = peer_state.collector_id
-   AND route_counts.router_ip = peer_state.router_ip
-   AND route_counts.peer_ip = peer_state.peer_ip
-   AND route_counts.peer_rd = peer_state.peer_rd
-   AND route_counts.rib = peer_state.rib
-   AND route_counts.session_id = peer_state.sid
-   AND route_counts.peer_session = peer_up.peer_session
-   AND ` + servedGate + `
-%[4]s
+%[3]s
 ORDER BY peer_state.router_ip, peer_state.peer_ip, peer_state.peer_rd, peer_state.rib,
          peer_state.collector_id`
 
@@ -333,30 +234,21 @@ ORDER BY peer_state.router_ip, peer_state.peer_ip, peer_state.peer_rd, peer_stat
 //     bindPositional (v2.48.0) checks only for too few.
 //   - fmt normally reports a surplus argument as %!(EXTRA ...), but it
 //     suppresses that check for any format string that uses indexed verbs.
-//     peersSQL uses %[1]s through %[4]s throughout, so it is exempt.
+//     peersSQL uses %[1]s through %[3]s throughout, so it is exempt.
 //     Verified directly: fmt.Sprintf("x %[1]s y %[3]s", "db", "unused",
 //     "outer") returns "x db y outer" with no EXTRA, while the same surplus
 //     against a non-indexed "x %s" returns "x db%!(EXTRA string=surplus)".
 //
 // So deleting one %[2]s from peersSQL while leaving its entry in the list
-// below produces a working query -- confirmed by running exactly that
-// mutation, which left the whole suite green while Peers took a router
-// alone. It was harmless then only because all seven values were the same
-// address, so a shifted binding still landed on the right answer. That is no
-// longer true: ?rib= is the second optional filter this comment warned
-// about, so each insertion point now contributes an address AND a rib, and a
-// dropped one shifts every later binding by two -- an IP arriving where an
-// Enum8 rib is expected. TestPeersStatementBindsEveryPlaceholder is what
-// fails first, and by design, rather than leaving that to whether ClickHouse
-// happens to raise on the transposed pair.
+// below would run, with every later value bound one place early: an address
+// where a rib is expected. TestPeersStatementBindsEveryPlaceholder fails
+// first.
 //
-// Two optional predicates, seven insertion points, three renderings of them:
-// the columns are qualified differently at each level of the statement, so
-// each rendering is built against the names that level actually uses. An
-// unset field renders to nothing at all three, which is what makes "every
-// router" (or every rib) an absent predicate rather than a comparison
-// against a sentinel -- see eqAddr's own doc comment for what that costs
-// when it is not.
+// Two optional predicates, five insertion points, two renderings: the columns
+// are qualified differently in the branches and in the final SELECT. An unset
+// field renders to nothing, which is what makes "every router" an absent
+// predicate rather than a comparison against a sentinel -- see eqAddr's own
+// doc comment for what that costs when it is not.
 //
 // Router before rib in every rendering, because that is the order the
 // builder emits them in and therefore the order the driver binds them; the
@@ -368,35 +260,24 @@ func peersStatement(db string, pf PeerFilter) (string, []any) {
 		f.eqNonEmpty(ribCol, pf.RIB)
 		return &f
 	}
-	// dump_families' four UNION ALL branches and route_counts' rs subquery
-	// each select from one table with nothing else to say about it, so
-	// their columns are unqualified and the predicate has to bring its own
-	// WHERE keyword.
 	tbl := render("router_ip", "rib")
-	// route_counts' outer WHERE already has rs.live_is_withdraw = 0 to hang
-	// an AND on, and its FROM is aliased r.
-	cnt := render("r.router_ip", "r.rib")
-	// The final WHERE, the only one of the seven that decides what Peers
+	// The final WHERE, the only one of the five that decides what Peers
 	// returns rather than how much of the archive it reads.
 	outer := render("peer_state.router_ip", "peer_state.rib")
 
-	sql := fmt.Sprintf(peersSQL, db, tbl.clause(), cnt.where(), outer.clause())
+	sql := fmt.Sprintf(peersSQL, db, tbl.where(), outer.clause())
 
 	// The driver binds placeholders strictly left to right, so args follows
-	// the order the predicates appear in the FINISHED statement, not the
-	// order they were built in -- %[2]s alone lands at five separate
-	// positions. Naming each insertion point rather than multiplying a
-	// count is what makes an eighth one visible as an edit that has to be
-	// made in two places; the test named above is what makes forgetting the
-	// second of them fail.
+	// the order the predicates appear in the finished statement. Naming each
+	// insertion point rather than multiplying a count makes a sixth one an
+	// edit that has to be made in two places; the test named above fails when
+	// the second is forgotten.
 	var args []any
 	for _, f := range []*filters{
 		tbl,   // dump_families: eor_current
-		tbl,   // dump_families: route_unicast
-		tbl,   // dump_families: route_vpn
-		tbl,   // dump_families: route_evpn
-		tbl,   // route_counts: the rs subquery
-		cnt,   // route_counts: its own outer WHERE
+		tbl,   // dump_families: route_unicast_current
+		tbl,   // dump_families: route_vpn_current
+		tbl,   // dump_families: route_evpn_current
 		outer, // the final WHERE
 	} {
 		args = append(args, f.values()...)
@@ -433,8 +314,7 @@ func (q *Q) Peers(ctx context.Context, f PeerFilter) ([]Peer, error) {
 	var out []Peer
 	for rows.Next() {
 		var p Peer
-		// routes is UInt64 (uniqExact's own return type, the same as
-		// count()) -- clickhouse-go's UInt64 column scans only into
+		// routes is UInt64 (what sum() returns) -- clickhouse-go's UInt64 column scans only into
 		// *uint64, with no narrowing case for *int (see routers.go's own
 		// up/down scan for the same rule applied to countIf). Peer.Routes
 		// stays a plain int, the natural Go type for a route count, by
@@ -490,3 +370,9 @@ func (q *Q) Peers(ctx context.Context, f PeerFilter) ([]Peer, error) {
 	}
 	return out, rows.Err()
 }
+
+// inCurrentSession keeps a scan of a current table to each collector and
+// router's current session. It names the first three columns of every current
+// table's primary key, so ClickHouse skips the superseded sessions the writer
+// has not pruned yet instead of reading them for the join to discard.
+const inCurrentSession = "(collector_id, router_ip, session_id) IN (SELECT collector_id, router_ip, sid FROM cur)"

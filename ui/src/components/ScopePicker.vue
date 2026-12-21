@@ -64,11 +64,9 @@ const { data: peers } = usePeers(routerIp, ref(undefined))
 // description says outright that a router monitored by two collectors
 // "yields one entry per collector, not a merged one." Nothing this picker
 // reads off a Router row other than ip/sysname is collector-specific (both
-// name the one physical router regardless of who is watching it), and
-// none of /v1/routers, /v1/peers or /v1/rib/* take a collector= parameter
-// -- there is no query this screen could send that would prefer one
-// collector's entry over the other's -- so collapsing to one row per ip
-// costs nothing a real request could have used.
+// name the one physical router regardless of who is watching it), and the
+// collector is chosen after the peer (see collectorId), so collapsing to one
+// row per ip loses nothing.
 const routerRows = computed<Router[]>(() => {
   const rows = routers.value?.data ?? []
   const seen = new Map<string, Router>()
@@ -88,8 +86,7 @@ const routerRows = computed<Router[]>(() => {
 // The collector axis is not the same claim. Two collectors run independent
 // BMP sessions against the same peer, so session_id and state are real,
 // independent facts per collector and CAN disagree -- one session up while
-// the other has gone view_lost. /v1/rib/* takes no collector= parameter, so
-// the walk cannot address one collector's view over the other's; collapsing
+// the other has gone view_lost. Collapsing
 // silently would present an arbitrary collector's session as THE peer's
 // session, which is exactly the kind of unstated choice this project audits
 // for. `ambiguousPeers` below exists so the template can say so instead of

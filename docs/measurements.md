@@ -544,53 +544,65 @@ separately.
 
 ## Topology cost
 
-**Measured 2026-09-11.** The question: `/v1/topology` builds an AS-path graph
-from current routes. Which of its scopes are seeks and which are scans, and
-does any need the `max_unscoped_since` clamp `/v1/events` and
-`/v1/collection/*` use?
+**Measured 2026-12-21.** The question: `/v1/topology` builds an AS-path graph
+from a family's current table and its history table together, because a
+withdrawn route's last path and a route's first sighting are only in history.
+What does each scope read, and does any need the `max_unscoped_since` clamp
+`/v1/events` and `/v1/collection/*` use?
 
-**Method.** 2,000,000 distinct `route_unicast` routes loaded through `vantage
-loadgen` (10 routers × 10 peers × 20,000 prefixes, 100 NLRIs per UPDATE, AS
-paths of length 6) into a real collector and writer, with sessions held open
-so every route was current state. The rig was validated first: an exact
-prefix lookup through the shipped `query.Routes` read under 3% of the table
-in 3–14 ms. The edges statement was then rendered through the real
-`RouteFilter` and semi-join code and run once per scope, three runs each:
+**Method.** ClickHouse 26.8 in a container on a workstation. 20 routers × 10
+peers × 5,000 prefixes: 1,000,000 current routes, and 9,000,000 history rows
+over 72 days, one announcement per route from each of nine sessions. AS paths
+of three hops. Each scope was run through `query.TopologyUnicast`, best of
+three, with rows and memory from `system.query_log`.
 
-| scope | ms | `read_rows` | % of table | memory | edges returned |
+| scope | ms | `read_rows` | bytes read | peak memory | routes in the graph |
 |---|---:|---:|---:|---:|---:|
-| `prefix=` | 11–17 | 57,660 | 2.88% | 424K–481K | 5 |
-| `router=` + `peer=` | 29–32 | 24,892 | 1.24% | 22.0–22.5M | 5 |
-| `origin_asn=` (10% selectivity) | 237–262 | 2,439,119 | 122.0% | 283–288M | 5 (200,000 routes) |
-| `community=` (matched nothing) | 19–25 | 2,000,622 | 100.0% | 750K–868K | 0 |
-| no scope (context only) | 388–413 | 2,000,316 | 100.0% | 2.3–2.5G | 14 (2,000,000 routes) |
+| `router=` + `peer=` | 60 | 271,148 | 5.8 MiB | 76 MiB | 5,000 |
+| `prefix=` | 93 | 18,006,170 | 737 MiB | 158 MiB | 200 |
+| `origin_asn=` | 220 | 36,018,008 | 1.5 GiB | 173 MiB | 1,000 |
+| `through_asn=` | 268 | 36,018,008 | 1.5 GiB | 185 MiB | 20,000 |
+| `community=` | 297 | 36,018,008 | 1.6 GiB | 265 MiB | 10,000 |
 
-`prefix=` and `router=` + `peer=` are seeks. `origin_asn=` is not: the
-semi-join reads candidate keys once and the outer aggregate a second time,
-and every surviving route is exploded into its AS-path edges. `community=`
-read the whole table but was cheap only because no route matched; it says
-what the scan costs, not what a matching community filter costs.
+`router=` + `peer=` is a seek in both tables. The wide scopes read every
+current route and every row of retained history, twice: once to find the
+candidate routes and once to resolve them. Their cost follows the archive's
+size: inferred from the reads, not measured at a second size.
+
+`prefix=` reads both tables whole here because each of this rig's peers has
+only 5,000 prefixes, so every 8,192-row granule holds every prefix and
+`idx_prefix` can skip none. Peers with full tables are the case that index is
+for.
+
+The graph's nodes, edges and total come from one statement. Asked for in three
+statements over the same rows, which is how it was first built, the same scopes
+took 140 to 714 ms and read three times as much, for identical graphs.
 
 **What this decides.** `/v1/topology` has no `since=` and no
-`max_unscoped_since` clamp: the clamp bounds a time window, and this endpoint
-builds its graph from current state on every scope. The case the clamp
-exists to police — a request with no scope at all — is refused outright
-before any SQL runs. The wide scopes carry the same unbounded cost
-`/v1/routes/unicast` already ships for the same filters. Building this rig
-also showed that the shared `RouteFilter` predicates render `router=` +
-`peer=` with no prefix as a query for the empty prefix, which returned 0 rows
-against 20,000 real routes; `/v1/topology` renders its own predicates for
-that reason.
+`max_unscoped_since` clamp: the clamp bounds a time window, and this endpoint's
+question is about current routes. A request with no scope at all is refused
+before any SQL runs, and a wide scope over an archive too large to read is
+stopped by `query_timeout` and `max_query_memory_bytes`.
 
-**Not covered.** The shipped endpoint runs three statements per family
-(edges, nodes and a count), not the one measured here, so a wide scope's real
-cost is about three times the figure above — inferred, not re-measured
-through the shipped path. One archive size and one selectivity per wide
-scope; `through_asn=` was not measured directly and is more likely than
-`origin_asn=` to match a large share of an archive. `peer_events` was not
-scaled (see [Unscoped events](#unscoped-events) for that table's cost). The
-generator's AS numbering is what made `origin_asn=` 10% selective, not a real
-fleet's distribution.
+## Peers cost
+
+**Measured 2026-12-21**, on the archive described under [Topology
+cost](#topology-cost). `/v1/peers` is polled by the UI and counts every route
+of every peer it returns. The question: how should it resolve each route to its
+newest row?
+
+| | ms | `read_rows` | peak memory |
+|---|---:|---:|---:|
+| `argMax` grouped by route, joined back to the rows | 230 | 27,010,804 | 1,597 MiB |
+| `route_unicast_current FINAL`, counted by peer | 64 | 1,185,468 | 94 MiB |
+| the first, with eight ended sessions not yet pruned | 1,362 | 27,010,804 | 4,477 MiB |
+| the second, with eight ended sessions not yet pruned | 60 | 1,185,468 | 145 MiB |
+
+Both report the same 200 peers and 1,000,000 routes. `FINAL` merges rows that
+are already in key order and so holds none of them, while grouping by route
+holds every route of the fleet at once: at a few million routes it passes
+`max_query_memory_bytes`. The statement reads each router's current session
+only, which is what makes the unpruned case cost the same.
 
 ## Peer event deduplication
 

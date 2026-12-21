@@ -22,6 +22,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -1030,6 +1031,30 @@ func TestHandlerHistory(t *testing.T) {
 		}
 	})
 
+	t.Run("a capped timeline keeps the newest and says how many there are", func(t *testing.T) {
+		conn := chtest.Require(t, t.Context(), apiTestDB)
+		if err := conn.Exec(t.Context(), "INSERT INTO "+apiTestDB+".route_unicast (collector_id, router_ip, "+
+			"peer_ip, session_id, seq, stream_seq, ts_router, ts_collector, family, prefix, is_withdraw) "+
+			"SELECT 'history-cap', '10.77.99.1', '10.77.99.2', 1, number + 1, number + 1, now(), "+
+			"now() - 60 + number, 'ipv4u', '10.77.99.0/24', number % 2 FROM numbers(3)"); err != nil {
+			t.Fatal(err)
+		}
+		const path = "/v1/routes/history?prefix=10.77.99.0/24&since=99999h"
+		var all, capped []WireHistoryEvent
+		whole := getOK(t, s, path, &all)
+		if len(all) != 3 || whole.TotalMatched == nil || *whole.TotalMatched != uint64(len(all)) || len(whole.Warnings) != 0 {
+			t.Fatalf("the whole timeline is %d events with %+v", len(all), whole)
+		}
+		meta := getOK(t, s, path+"&limit=1", &capped)
+		if len(capped) != 1 || !reflect.DeepEqual(capped[0], all[0]) {
+			t.Errorf("limit=1 returned %+v, want the newest event %+v", capped, all[0])
+		}
+		if meta.TotalMatched == nil || *meta.TotalMatched != uint64(len(all)) ||
+			len(meta.Warnings) != 1 || meta.Warnings[0].Code != WarnTruncated {
+			t.Errorf("limit=1 answered %+v, want a total of %d and a truncated warning", meta, len(all))
+		}
+	})
+
 	t.Run("a malformed since is 400", func(t *testing.T) {
 		requireError(t, s, "/v1/routes/history?prefix=10.77.1.0/24&since=yesterday",
 			http.StatusBadRequest, ErrInvalidParam)
@@ -1860,16 +1885,17 @@ func TestLSContractParametersAllNarrow(t *testing.T) {
 	// fixture, so they use a value no row carries instead -- see
 	// lsFixBogusRouter and lsFixBogusRIB's own comments.
 	common := map[string]string{
-		"router":   lsFixBogusRouter,
-		"peer":     fixPeerB,
-		"rib":      lsFixBogusRIB,
-		"peer_rd":  "65000:9",
-		"protocol": lsFixProtocolName,
-		"area":     "0",
-		"asn":      fmt.Sprint(lsFixASN),
-		"state":    "withdrawn",
-		"prefix":   lsFixPrefix,
-		"covers":   lsFixCoveredAddr,
+		"router":    lsFixBogusRouter,
+		"peer":      fixPeerB,
+		"rib":       lsFixBogusRIB,
+		"peer_rd":   "65000:9",
+		"collector": "no-such-collector",
+		"protocol":  lsFixProtocolName,
+		"area":      "0",
+		"asn":       fmt.Sprint(lsFixASN),
+		"state":     "withdrawn",
+		"prefix":    lsFixPrefix,
+		"covers":    lsFixCoveredAddr,
 	}
 
 	baseline := map[string]int{}
@@ -1958,7 +1984,7 @@ func TestLSContractParametersAllNarrow(t *testing.T) {
 	// the loop running and the count wrong. A number that has to be updated
 	// when the contract changes is the point: this test is the thing that
 	// notices the contract changed.
-	if want := 30; checked != want {
+	if want := 33; checked != want {
 		t.Errorf("checked %d parameters across /v1/ls/, want %d -- either "+
 			"api/openapi.yaml gained or lost a link-state parameter (update "+
 			"this number and the values map above), or the contract walk "+

@@ -188,6 +188,8 @@ type LSQuery struct {
 	// PeerRD narrows Peer to one routing instance; see query.RIBScope.
 	PeerRD string
 	RIB    string
+	// Collector keeps the answer to one collector's view.
+	Collector string
 
 	Protocol string
 	Area     string
@@ -339,7 +341,7 @@ func lsNodeFilter(q LSQuery) (query.LSNodeFilter, error) {
 		return query.LSNodeFilter{}, err
 	}
 	return query.LSNodeFilter{
-		Router: q.Router, Peer: q.Peer, PeerRD: q.PeerRD, RIB: q.RIB,
+		Router: q.Router, Peer: q.Peer, PeerRD: q.PeerRD, RIB: q.RIB, Collector: q.Collector,
 		Protocol: protocol, Area: area, ASN: asn, NodeKey: node,
 		State: state,
 	}, nil
@@ -359,7 +361,7 @@ func lsLinkFilter(q LSQuery) (query.LSLinkFilter, error) {
 		return query.LSLinkFilter{}, err
 	}
 	return query.LSLinkFilter{
-		Router: q.Router, Peer: q.Peer, PeerRD: q.PeerRD, RIB: q.RIB,
+		Router: q.Router, Peer: q.Peer, PeerRD: q.PeerRD, RIB: q.RIB, Collector: q.Collector,
 		Protocol: protocol, Area: area, ASN: asn,
 		LocalNode: local, RemoteNode: remote,
 		State: state,
@@ -376,7 +378,7 @@ func lsPrefixFilter(q LSQuery) (query.LSPrefixFilter, error) {
 		return query.LSPrefixFilter{}, err
 	}
 	return query.LSPrefixFilter{
-		Router: q.Router, Peer: q.Peer, PeerRD: q.PeerRD, RIB: q.RIB,
+		Router: q.Router, Peer: q.Peer, PeerRD: q.PeerRD, RIB: q.RIB, Collector: q.Collector,
 		Protocol: protocol, Area: area, ASN: asn, NodeKey: node,
 		Prefix: q.Prefix, Covers: q.Covers,
 		State: state,
@@ -862,6 +864,7 @@ func lsParams(q LSQuery) url.Values {
 	setAddr(v, "router", q.Router)
 	setAddr(v, "peer", q.Peer)
 	setIf(v, "peer_rd", q.PeerRD)
+	setIf(v, "collector", q.Collector)
 	setIf(v, "rib", q.RIB)
 	setIf(v, "protocol", q.Protocol)
 	setIf(v, "area", q.Area)
@@ -1770,7 +1773,7 @@ func ribWalkLimit(flagValue int) int {
 // drift apart.
 type lsFlags struct {
 	router, peer, peerRD *string
-	rib                  *string
+	rib, collector       *string
 	protocol             *string
 	area, asn            *string
 	state                *string
@@ -1787,6 +1790,8 @@ func registerLSFlags(fs *flag.FlagSet) lsFlags {
 		peer:   fs.String("peer", "", "restrict to one peer IP"),
 		peerRD: fs.String("peer-rd", "", "restrict -peer to one routing instance, by route distinguisher; 0:0 is the global one"),
 		rib:    fs.String("rib", "", "restrict to one BMP RIB view"),
+		collector: fs.String("collector", "",
+			"restrict to one collector's view; required with -router and -peer when more than one watches the router"),
 		protocol: fs.String("protocol", "", "BGP-LS Protocol-ID: a decimal "+
 			"1-255 or a registry name (isis-l2, ospfv2, direct, static, ...)"),
 		area: fs.String("area", "", "OSPF/IS-IS area, decimal; 0 is a real "+
@@ -1821,7 +1826,7 @@ func (f lsFlags) query(node, localNode, remoteNode, prefix, covers string) (LSQu
 		return LSQuery{}, fmt.Errorf("-peer: %w", err)
 	}
 	return LSQuery{
-		Router: router, Peer: peer, PeerRD: *f.peerRD, RIB: *f.rib,
+		Router: router, Peer: peer, PeerRD: *f.peerRD, RIB: *f.rib, Collector: *f.collector,
 		Protocol: *f.protocol, Area: *f.area, ASN: *f.asn,
 		Node: node, LocalNode: localNode, RemoteNode: remoteNode,
 		Prefix: prefix, Covers: covers,

@@ -893,8 +893,6 @@ func TestFilterStructsAgreeOnTheirSharedDimensions(t *testing.T) {
 			"Community": "/v1/routes/history documents no ?community=, for " +
 				"the same reason as OriginASN above -- and HistoryEvent does " +
 				"not even carry a community set for one to narrow",
-			"Limit": "Limit is scoped to the three route filters, and " +
-				"/v1/routes/history documents no ?limit= of its own",
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

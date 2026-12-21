@@ -54,7 +54,7 @@ import (
 // obvious larger claim is not true: on the no-router path every filter here
 // renders to the empty string, so a statement that had a predicate to skip
 // now has no predicate at all, and any work its shape implied -- peersSQL's
-// route_counts aggregation and the hash side of its join, say -- is done in
+// pass over every current route, say -- is done in
 // full either way. That cost is structural to an unfiltered query, not
 // something the sentinel added. What actually goes away is one per-row
 // comparison, and what is actually gained is a placeholder-counting hazard

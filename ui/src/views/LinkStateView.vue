@@ -113,8 +113,8 @@ const { data: routersData } = useRouters()
  * One entry per router IP, the same collapse ScopePicker documents: /v1/routers
  * is "one entry per (collector, router)", and a router watched by two
  * collectors is one router to ask about. Nothing this select reads off the row
- * is collector-specific, and `/v1/ls/*` takes no collector= parameter, so
- * there is no request the second entry could have addressed.
+ * is collector-specific, and this screen asks `/v1/ls/*` about every collector
+ * at once, so the second entry would name the same request.
  *
  * An empty list while the query is unanswered is not the `?? []` this screen
  * refuses elsewhere: it is the OPTIONS of a control, not an answer about the

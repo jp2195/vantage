@@ -3,6 +3,7 @@ package query
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"testing"
 	"time"
 
@@ -672,4 +673,60 @@ func TestLSPageRefusesASupersededSession(t *testing.T) {
 				len(rows), cur)
 		}
 	})
+}
+
+// A router two collectors watch has two link-state databases. Naming one is
+// what makes a walk of it possible, and what narrows every other question.
+func TestLinkStateAnswersForOneNamedCollector(t *testing.T) {
+	ctx := t.Context()
+	q := requireQuery(t, ctx)
+	const first, other = "ls-named-a", "ls-named-b"
+	router, peer := netip.MustParseAddr("10.0.4.90"), netip.MustParseAddr("10.0.4.91")
+	now := time.Now().UTC()
+	for _, collector := range []string{first, other} {
+		insertPeerEvent(t, ctx, q, peerEventFixture{
+			RouterIP: router.String(), RouterSysname: "ls-named", PeerIP: peer.String(),
+			RIB: "in_pre", Collector: collector, PeerASN: lsFixASN, PeerBGPID: peer.String(),
+			SessionID: lsPageFixtureSession, Seq: 1, StreamSeq: 1,
+			Kind: "up", TsRouter: now, TsCollector: now,
+		})
+	}
+	if err := q.conn.Exec(ctx, "INSERT INTO "+q.db+".ls_nodes (collector_id, router_ip, peer_ip, rib, session_id, "+
+		"seq, ts_router, ts_collector, stream_seq, protocol, router_id, name) SELECT '"+first+"', '"+router.String()+
+		"', '"+peer.String()+"', 'in_pre', ?, number + 2, now(), now(), number + 2, 2, concat('0a00005', toString(number)), "+
+		"'' FROM numbers(5)", uint64(lsPageFixtureSession)); err != nil {
+		t.Fatal(err)
+	}
+
+	f := LSNodeFilter{Router: router, Peer: peer, Limit: 3}
+	if _, _, err := q.LSNodesPage(ctx, f); !errors.Is(err, ErrBadFilter) {
+		t.Fatalf("a walk naming no collector answered %v, want a refusal", err)
+	}
+	f.Collector = first
+	var walked int
+	for {
+		page, next, err := q.LSNodesPage(ctx, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		walked += len(page)
+		if next == nil {
+			break
+		}
+		f.Cursor = next
+	}
+	if walked != 5 {
+		t.Errorf("the named collector's walk returned %d nodes, want 5", walked)
+	}
+	f.Collector, f.Cursor = other, &RIBCursor{Collector: first, SessionID: lsPageFixtureSession, Router: router, Peer: peer}
+	if _, _, err := q.LSNodesPage(ctx, f); !errors.Is(err, ErrBadFilter) {
+		t.Errorf("a cursor from another collector's walk answered %v, want a refusal", err)
+	}
+
+	for collector, want := range map[string]int{first: 5, other: 0} {
+		rows, err := q.LSNodes(ctx, LSNodeFilter{Router: router, Collector: collector})
+		if err != nil || len(rows) != want {
+			t.Errorf("LSNodes for %s returned %d nodes, %v; want %d", collector, len(rows), err, want)
+		}
+	}
 }

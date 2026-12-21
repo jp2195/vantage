@@ -987,12 +987,19 @@ export type Covers = string;
 
 /**
  * Which collector's view to walk, for a router more than one monitors.
- * A RIB walk is pinned to one (collector, session) by construction: a session_id is minted by one collector's own clock and means nothing without it, and two collectors' RIBs of one router are two answers rather than one. With no collector named, a router two collectors monitor is a 400 -- deliberately, because picking one silently is the failure this parameter exists to replace.
+ * A RIB walk is pinned to one (collector, session) by construction: a session_id is minted by one collector's own clock and means nothing without it, and two collectors' RIBs of one router are two answers rather than one. With no collector named, a router two collectors monitor is a 400 -- deliberately, because picking one silently is the failure this parameter exists to replace. A collector whose view of the router has ended (its peers read view_lost or stale) does not count while another's has not.
  * Naming a collector that does not monitor this router is also a 400, rather than an empty page: an empty page says "this peer carries nothing", which is a different and false statement.
  * A cursor already carries the collector it was issued for, so passing both is redundant when they agree and a 400 when they do not. To switch collectors, drop the cursor and start that collector's walk from the beginning -- a position from one collector's walk means nothing in another's.
  *
  */
 export type RibCollector = string;
+
+/**
+ * Only this collector's view, for a router more than one monitors.
+ * A scoped, paginated walk (router= and peer=, no node-identity narrowing) is pinned to one collector's session exactly as /v1/rib* is, with the same rules: see that collector= parameter for when it is required and what a cursor from another collector's walk gets. Every other request answers for all collectors when this is absent, and an empty answer when it names one that reported nothing.
+ *
+ */
+export type LsCollector = string;
 
 /**
  * Opaque, from the previous page's meta.next_cursor. Carries the walk's (router, peer, rib) scope and the last-seen key; a tampered cursor is a 400. On /v1/rib* and the three /v1/ls paths it also carries the pinned (collector, session) that walk cannot resume without, and a cursor whose session has been superseded is a 409 with code session_changed (restart the walk without a cursor). /v1/events is the one exception: a peer's event history is itself the record of sessions starting and ending, so its cursor carries no session pin and paginating it never answers 409. On the three /v1/ls paths, a cursor is accepted only when router= and peer= are both set (an unscoped walk has no single session to pin), and combining one with protocol=, area=, asn=, node=/local_node=/remote_node=, prefix=, covers=, or a state= other than the default is a 400 naming the offending parameter. Pagination itself is offered only for a scoped request with none of those set: a scoped request that also narrows by node identity is answered like an unscoped one instead -- capped at max_page, meta.next_cursor always null -- rather than handing back a cursor the same narrowing would then refuse on the next page. Drop the narrowing parameter to page the walk, or drop cursor= for a filtered, capped answer.
@@ -1593,6 +1600,7 @@ export type RouteHistoryData = {
          *
          */
         rib?: 'in_pre' | 'in_post' | 'out_pre' | 'out_post' | 'loc_rib';
+        limit?: number;
     };
     url: '/v1/routes/history';
 };
@@ -1624,6 +1632,7 @@ export type RouteHistoryError = RouteHistoryErrors[keyof RouteHistoryErrors];
 export type RouteHistoryResponses = {
     /**
      * Raw events, newest first, NOT current-state-deduplicated: history is the one surface where withdrawals and superseded announcements are the payload, not noise.
+     * Capped at limit= -- default 1000, clamped to the daemon's max_page -- keeping the newest. meta.total_matched carries how many events the window holds, with a "truncated" warning when the cap applied; there is no cursor, so narrow since=, router= or peer= to see the older ones.
      *
      */
     200: {
@@ -1829,7 +1838,7 @@ export type RibUnicastData = {
         rib?: 'in_pre' | 'in_post' | 'out_pre' | 'out_post' | 'loc_rib';
         /**
          * Which collector's view to walk, for a router more than one monitors.
-         * A RIB walk is pinned to one (collector, session) by construction: a session_id is minted by one collector's own clock and means nothing without it, and two collectors' RIBs of one router are two answers rather than one. With no collector named, a router two collectors monitor is a 400 -- deliberately, because picking one silently is the failure this parameter exists to replace.
+         * A RIB walk is pinned to one (collector, session) by construction: a session_id is minted by one collector's own clock and means nothing without it, and two collectors' RIBs of one router are two answers rather than one. With no collector named, a router two collectors monitor is a 400 -- deliberately, because picking one silently is the failure this parameter exists to replace. A collector whose view of the router has ended (its peers read view_lost or stale) does not count while another's has not.
          * Naming a collector that does not monitor this router is also a 400, rather than an empty page: an empty page says "this peer carries nothing", which is a different and false statement.
          * A cursor already carries the collector it was issued for, so passing both is redundant when they agree and a 400 when they do not. To switch collectors, drop the cursor and start that collector's walk from the beginning -- a position from one collector's walk means nothing in another's.
          *
@@ -1905,7 +1914,7 @@ export type RibVpnData = {
         rib?: 'in_pre' | 'in_post' | 'out_pre' | 'out_post' | 'loc_rib';
         /**
          * Which collector's view to walk, for a router more than one monitors.
-         * A RIB walk is pinned to one (collector, session) by construction: a session_id is minted by one collector's own clock and means nothing without it, and two collectors' RIBs of one router are two answers rather than one. With no collector named, a router two collectors monitor is a 400 -- deliberately, because picking one silently is the failure this parameter exists to replace.
+         * A RIB walk is pinned to one (collector, session) by construction: a session_id is minted by one collector's own clock and means nothing without it, and two collectors' RIBs of one router are two answers rather than one. With no collector named, a router two collectors monitor is a 400 -- deliberately, because picking one silently is the failure this parameter exists to replace. A collector whose view of the router has ended (its peers read view_lost or stale) does not count while another's has not.
          * Naming a collector that does not monitor this router is also a 400, rather than an empty page: an empty page says "this peer carries nothing", which is a different and false statement.
          * A cursor already carries the collector it was issued for, so passing both is redundant when they agree and a 400 when they do not. To switch collectors, drop the cursor and start that collector's walk from the beginning -- a position from one collector's walk means nothing in another's.
          *
@@ -1981,7 +1990,7 @@ export type RibEvpnData = {
         rib?: 'in_pre' | 'in_post' | 'out_pre' | 'out_post' | 'loc_rib';
         /**
          * Which collector's view to walk, for a router more than one monitors.
-         * A RIB walk is pinned to one (collector, session) by construction: a session_id is minted by one collector's own clock and means nothing without it, and two collectors' RIBs of one router are two answers rather than one. With no collector named, a router two collectors monitor is a 400 -- deliberately, because picking one silently is the failure this parameter exists to replace.
+         * A RIB walk is pinned to one (collector, session) by construction: a session_id is minted by one collector's own clock and means nothing without it, and two collectors' RIBs of one router are two answers rather than one. With no collector named, a router two collectors monitor is a 400 -- deliberately, because picking one silently is the failure this parameter exists to replace. A collector whose view of the router has ended (its peers read view_lost or stale) does not count while another's has not.
          * Naming a collector that does not monitor this router is also a 400, rather than an empty page: an empty page says "this peer carries nothing", which is a different and false statement.
          * A cursor already carries the collector it was issued for, so passing both is redundant when they agree and a 400 when they do not. To switch collectors, drop the cursor and start that collector's walk from the beginning -- a position from one collector's walk means nothing in another's.
          *
@@ -2061,6 +2070,12 @@ export type FindLsNodesData = {
          *
          */
         rib?: 'in_pre' | 'in_post' | 'out_pre' | 'out_post' | 'loc_rib';
+        /**
+         * Only this collector's view, for a router more than one monitors.
+         * A scoped, paginated walk (router= and peer=, no node-identity narrowing) is pinned to one collector's session exactly as /v1/rib* is, with the same rules: see that collector= parameter for when it is required and what a cursor from another collector's walk gets. Every other request answers for all collectors when this is absent, and an empty answer when it names one that reported nothing.
+         *
+         */
+        collector?: string;
         /**
          * BGP-LS Protocol-ID, as a decimal or as a name. The two notations are the same question: protocol=2 and protocol=isis-l2 select the same rows. 0 is not assigned and is a 400.
          *
@@ -2160,6 +2175,12 @@ export type FindLsLinksData = {
          *
          */
         rib?: 'in_pre' | 'in_post' | 'out_pre' | 'out_post' | 'loc_rib';
+        /**
+         * Only this collector's view, for a router more than one monitors.
+         * A scoped, paginated walk (router= and peer=, no node-identity narrowing) is pinned to one collector's session exactly as /v1/rib* is, with the same rules: see that collector= parameter for when it is required and what a cursor from another collector's walk gets. Every other request answers for all collectors when this is absent, and an empty answer when it names one that reported nothing.
+         *
+         */
+        collector?: string;
         /**
          * BGP-LS Protocol-ID, as a decimal or as a name. The two notations are the same question: protocol=2 and protocol=isis-l2 select the same rows. 0 is not assigned and is a 400.
          *
@@ -2262,6 +2283,12 @@ export type FindLsPrefixesData = {
          *
          */
         rib?: 'in_pre' | 'in_post' | 'out_pre' | 'out_post' | 'loc_rib';
+        /**
+         * Only this collector's view, for a router more than one monitors.
+         * A scoped, paginated walk (router= and peer=, no node-identity narrowing) is pinned to one collector's session exactly as /v1/rib* is, with the same rules: see that collector= parameter for when it is required and what a cursor from another collector's walk gets. Every other request answers for all collectors when this is absent, and an empty answer when it names one that reported nothing.
+         *
+         */
+        collector?: string;
         /**
          * BGP-LS Protocol-ID, as a decimal or as a name. The two notations are the same question: protocol=2 and protocol=isis-l2 select the same rows. 0 is not assigned and is a 400.
          *

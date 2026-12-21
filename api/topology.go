@@ -18,32 +18,10 @@
 //   - No since=, and so no max_unscoped_since clamp. That clamp bounds a
 //     TIME WINDOW; this endpoint has none on any scope, and the unscoped
 //     case the clamp exists to police is refused outright by
-//     requireTopologyScope. Measured before it was left out rather than
-//     assumed -- but read the measurement for exactly what it covers.
-//     The 2026-09-11 measurement (docs/measurements.md, "Topology cost")
-//     ran ONE statement, the edges SELECT, as first drafted, on a
-//     2,000,000-row rig built before query/topology.go existed: origin_asn=
-//     at 10% selectivity read 122% of the table at 237-262ms and 283-288MB,
-//     while prefix= and router=+peer= were sort-key seeks at 11-32ms.
-//     The SHIPPED path is three statements per family, not one -- q.graph()
-//     runs edges, nodes and count() sequentially over the same CTE text, and
-//     each one re-executes the whole aggregate. So a wide scope's real cost
-//     is about three times the figure above, call it 0.7-0.8s of query time
-//     for one wide family. That multiplication is INFERRED, not re-measured
-//     through the shipped path, and it is stated here because this repo's
-//     standing rule is to measure through that path rather than through one
-//     component of it; nobody has yet. Peak memory does not triple with it:
-//     the three statements are sequential, so one family's peak stays near
-//     one statement's 283-288MB, while the three FAMILIES run concurrently
-//     below and their peaks can coincide.
-//
-//     That makes "the same unbounded trade /v1/routes/unicast already ships"
-//     an understatement, though not for the reason it first looks: that
-//     endpoint is not one statement either. handleUnicastRoutes runs Routes
-//     and CountRoutes through rowsAndTotal, which is two reads of the same
-//     wide scope -- but CONCURRENTLY, in an errgroup. So the work is three
-//     against two while the WALL TIME is about 3x against about 1x, and the
-//     wall-time gap is the one an operator feels.
+//     requireTopologyScope. A wide scope (origin_asn=, through_asn=,
+//     community=) reads every route the archive holds, history included, once
+//     per family; query_timeout and max_query_memory_bytes are what bound it.
+//     Measured in docs/measurements.md, "Topology cost".
 //
 //   - No session_dumping warning. query.Graph carries no dump state at all,
 //     the way query.Router does not -- dump progress is a property of a
