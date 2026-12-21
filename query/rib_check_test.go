@@ -77,19 +77,19 @@ func TestEveryRIBEntryPointRejectsAnUnknownRIB(t *testing.T) {
 		},
 		"Peers": func() error { _, err := q.Peers(ctx, PeerFilter{RIB: bad}); return err },
 		"RIBStart": func() error {
-			_, err := q.RIBStart(ctx, router, peer, bad, defaultFixtureCollector)
+			_, err := q.RIBStart(ctx, RIBScope{Router: router, Peer: peer, RIB: bad}, defaultFixtureCollector)
 			return err
 		},
 		"RIBPageUnicast": func() error {
-			_, _, err := q.RIBPageUnicast(ctx, router, peer, bad, nil, 10)
+			_, _, err := q.RIBPageUnicast(ctx, RIBScope{Router: router, Peer: peer, RIB: bad}, nil, 10)
 			return err
 		},
 		"RIBPageVPN": func() error {
-			_, _, err := q.RIBPageVPN(ctx, router, peer, bad, nil, 10)
+			_, _, err := q.RIBPageVPN(ctx, RIBScope{Router: router, Peer: peer, RIB: bad}, nil, 10)
 			return err
 		},
 		"RIBPageEVPN": func() error {
-			_, _, err := q.RIBPageEVPN(ctx, router, peer, bad, nil, 10)
+			_, _, err := q.RIBPageEVPN(ctx, RIBScope{Router: router, Peer: peer, RIB: bad}, nil, 10)
 			return err
 		},
 		"LSNodes": func() error { _, err := q.LSNodes(ctx, LSNodeFilter{RIB: bad}); return err },

@@ -246,6 +246,21 @@ describe('PeerDetailView', () => {
     expect(w.text()).toContain('out_pre')
   })
 
+  it('shows the peer in the VRF the URL names, not the one that shares its address', () => {
+    const global = { ...peers.data[1], peer_rd: '', routes: 11 }
+    const vrf = { ...peers.data[1], peer_rd: '65000:10', routes: 22 }
+    fixture = { data: [global, vrf], meta: peers.meta }
+    pending = false
+    loading = false
+    route.params = { router: vrf.router_ip, peer: `${vrf.peer_ip}@65000:10` }
+    const w = mountDetail()
+    expect(w.findAll('.rib-view')).toHaveLength(1)
+    expect(w.text()).toContain(`${vrf.peer_ip} (65000:10)`)
+    expect(w.text()).toContain('22')
+    route.params = { router: global.router_ip, peer: global.peer_ip }
+    expect(mountDetail().text()).not.toContain('65000:10')
+  })
+
   // --- The routerIp defect: it went stale across a reused instance ---
   it('does not go stale when Vue Router reuses this instance for a different peer', () => {
     // Pins the computed-vs-ref fix directly. PeerDetailView.vue derives

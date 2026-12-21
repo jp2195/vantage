@@ -181,8 +181,11 @@ type Router struct {
 // IPv4-mapped ::ffff: prefix clickhouse-go's raw IPv6 scan would otherwise
 // leave in one of the two and not the other.
 type Peer struct {
-	RouterIP   netip.Addr
-	PeerIP     netip.Addr
+	RouterIP netip.Addr
+	PeerIP   netip.Addr
+	// PeerRD is the routing instance the peer is in, as the route
+	// distinguisher BMP names it by, or "" for the global one.
+	PeerRD     string
 	Collector  string
 	RIB        string
 	ASN        uint32
@@ -344,15 +347,18 @@ type Peer struct {
 type Route struct {
 	RouterSysName             string
 	RouterIP, PeerIP, NextHop netip.Addr
-	Collector                 string
-	RIB, Family, Prefix       string
-	PathID                    uint32
-	ASPath                    []uint32
-	OriginASN                 uint32
-	MED                       *uint32
-	LocalPref                 *uint32
-	Communities               []string
-	LargeCommunities          []string
+	// PeerRD is the routing instance the peer is in, as the route
+	// distinguisher BMP names it by, or "" for the global one.
+	PeerRD              string
+	Collector           string
+	RIB, Family, Prefix string
+	PathID              uint32
+	ASPath              []uint32
+	OriginASN           uint32
+	MED                 *uint32
+	LocalPref           *uint32
+	Communities         []string
+	LargeCommunities    []string
 	// ExtCommunities and RouteTargets are rendered text, not numbers, and
 	// the two overlap by design: route_targets is the rt: subset of
 	// ext_communities stored again with its prefix stripped, in the form a
@@ -488,20 +494,23 @@ type Route struct {
 type VPNRoute struct {
 	RouterSysName             string
 	RouterIP, PeerIP, NextHop netip.Addr
-	Collector                 string
-	RIB                       string
-	Family                    string
-	RD, Prefix                string
-	PathID                    uint32
-	Label                     uint32
-	HasLabel                  bool
-	RouteTargets              []string
-	ASPath                    []uint32
-	OriginASN                 uint32
-	MED                       *uint32
-	LocalPref                 *uint32
-	Communities               []string
-	LargeCommunities          []string
+	// PeerRD is the routing instance the peer is in, as the route
+	// distinguisher BMP names it by, or "" for the global one.
+	PeerRD           string
+	Collector        string
+	RIB              string
+	Family           string
+	RD, Prefix       string
+	PathID           uint32
+	Label            uint32
+	HasLabel         bool
+	RouteTargets     []string
+	ASPath           []uint32
+	OriginASN        uint32
+	MED              *uint32
+	LocalPref        *uint32
+	Communities      []string
+	LargeCommunities []string
 	// ExtCommunities is the same field and the same reason Route's own doc
 	// comment gives; VPNRoute already carries RouteTargets, the rt: subset
 	// of it, because the statement already selects r.route_targets AS
@@ -596,27 +605,41 @@ type VPNRoute struct {
 type EVPNRoute struct {
 	RouterSysName             string
 	RouterIP, PeerIP, NextHop netip.Addr
-	Collector                 string
-	RIB                       string
-	RouteType                 uint8
-	RD, Prefix                string
-	MAC, IP                   string
-	GatewayIP                 string
-	EthernetTag               uint32
-	ESI                       string
-	PathID                    uint32
-	Labels                    []uint32
-	RouteTargets              []string
-	ASPath                    []uint32
-	OriginASN                 uint32
-	MED                       *uint32
-	LocalPref                 *uint32
-	Communities               []string
-	LargeCommunities          []string
+	// PeerRD is the routing instance the peer is in, as the route
+	// distinguisher BMP names it by, or "" for the global one.
+	PeerRD           string
+	Collector        string
+	RIB              string
+	RouteType        uint8
+	RD, Prefix       string
+	MAC, IP          string
+	GatewayIP        string
+	EthernetTag      uint32
+	ESI              string
+	PathID           uint32
+	Labels           []uint32
+	RouteTargets     []string
+	ASPath           []uint32
+	OriginASN        uint32
+	MED              *uint32
+	LocalPref        *uint32
+	Communities      []string
+	LargeCommunities []string
 	// ExtCommunities is the same field and the same reason Route's own doc
 	// comment gives; EVPNRoute already carries RouteTargets, the rt: subset
 	// of it, because the statement already selects r.route_targets AS
 	// live_route_targets.
 	ExtCommunities []string
 	DumpState      string
+
+	// nlriHash is the row's nlri_hash, which only a walk's cursor needs.
+	nlriHash uint64
+}
+
+// keyESI is the ESI as far as it identifies the route: evpnKeyESI in Go.
+func (r EVPNRoute) keyESI() string {
+	if r.RouteType == 1 || r.RouteType == 4 {
+		return r.ESI
+	}
+	return ""
 }

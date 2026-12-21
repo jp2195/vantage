@@ -249,7 +249,7 @@ func insertHandlerFixture(t *testing.T, ctx context.Context, conn driver.Conn) {
 		t.Fatalf("send peer_events: %v", err)
 	}
 
-	uni, err := conn.PrepareBatch(ctx, "INSERT INTO "+apiTestDB+".route_unicast")
+	uni, err := chtest.PrepareFixture(ctx, conn, apiTestDB, "route_unicast")
 	if err != nil {
 		t.Fatalf("prepare route_unicast: %v", err)
 	}
@@ -286,7 +286,7 @@ func insertHandlerFixture(t *testing.T, ctx context.Context, conn driver.Conn) {
 		t.Fatalf("send route_unicast: %v", err)
 	}
 
-	vpn, err := conn.PrepareBatch(ctx, "INSERT INTO "+apiTestDB+".route_vpn")
+	vpn, err := chtest.PrepareFixture(ctx, conn, apiTestDB, "route_vpn")
 	if err != nil {
 		t.Fatalf("prepare route_vpn: %v", err)
 	}
@@ -366,7 +366,7 @@ func insertDualCollectorFixture(t *testing.T, ctx context.Context, conn driver.C
 		t.Fatalf("send peer_events: %v", err)
 	}
 
-	uni, err := conn.PrepareBatch(ctx, "INSERT INTO "+apiTestDB+".route_unicast")
+	uni, err := chtest.PrepareFixture(ctx, conn, apiTestDB, "route_unicast")
 	if err != nil {
 		t.Fatalf("prepare route_unicast: %v", err)
 	}
@@ -442,7 +442,7 @@ func insertLSFixture(t *testing.T, ctx context.Context, conn driver.Conn) {
 	t.Helper()
 	ts := fixTS
 
-	nodes, err := conn.PrepareBatch(ctx, "INSERT INTO "+apiTestDB+".ls_nodes")
+	nodes, err := chtest.PrepareFixture(ctx, conn, apiTestDB, "ls_nodes")
 	if err != nil {
 		t.Fatalf("prepare ls_nodes: %v", err)
 	}
@@ -481,7 +481,7 @@ func insertLSFixture(t *testing.T, ctx context.Context, conn driver.Conn) {
 		t.Fatalf("send ls_nodes: %v", err)
 	}
 
-	links, err := conn.PrepareBatch(ctx, "INSERT INTO "+apiTestDB+".ls_links")
+	links, err := chtest.PrepareFixture(ctx, conn, apiTestDB, "ls_links")
 	if err != nil {
 		t.Fatalf("prepare ls_links: %v", err)
 	}
@@ -542,7 +542,7 @@ func insertLSFixture(t *testing.T, ctx context.Context, conn driver.Conn) {
 		t.Fatalf("send ls_links: %v", err)
 	}
 
-	pfx, err := conn.PrepareBatch(ctx, "INSERT INTO "+apiTestDB+".ls_prefixes")
+	pfx, err := chtest.PrepareFixture(ctx, conn, apiTestDB, "ls_prefixes")
 	if err != nil {
 		t.Fatalf("prepare ls_prefixes: %v", err)
 	}
@@ -1863,6 +1863,7 @@ func TestLSContractParametersAllNarrow(t *testing.T) {
 		"router":   lsFixBogusRouter,
 		"peer":     fixPeerB,
 		"rib":      lsFixBogusRIB,
+		"peer_rd":  "65000:9",
 		"protocol": lsFixProtocolName,
 		"area":     "0",
 		"asn":      fmt.Sprint(lsFixASN),
@@ -1957,7 +1958,7 @@ func TestLSContractParametersAllNarrow(t *testing.T) {
 	// the loop running and the count wrong. A number that has to be updated
 	// when the contract changes is the point: this test is the thing that
 	// notices the contract changed.
-	if want := 27; checked != want {
+	if want := 30; checked != want {
 		t.Errorf("checked %d parameters across /v1/ls/, want %d -- either "+
 			"api/openapi.yaml gained or lost a link-state parameter (update "+
 			"this number and the values map above), or the contract walk "+

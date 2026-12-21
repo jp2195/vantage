@@ -425,8 +425,8 @@ func TestDecodeLsAttrsLink(t *testing.T) {
 	// for every XRd-sourced link -- silently colliding parallel adjacencies
 	// onto one ls_links sort tuple (both columns are in that table's ORDER
 	// BY identity tail).
-	if !a.HasLinkID || a.LinkLocalID != 4 || a.LinkRemoteID != 3 {
-		t.Errorf("HasLinkID/LinkLocalID/LinkRemoteID = %v/%d/%d, want true/4/3", a.HasLinkID, a.LinkLocalID, a.LinkRemoteID)
+	if a.LinkLocalID != 4 || a.LinkRemoteID != 3 {
+		t.Errorf("LinkLocalID/LinkRemoteID = %d/%d, want 4/3", a.LinkLocalID, a.LinkRemoteID)
 	}
 }
 

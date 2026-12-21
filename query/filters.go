@@ -229,6 +229,16 @@ func (f *filters) eqNonEmpty(col, v string) {
 	f.eq(col, v)
 }
 
+// eqPeerRD narrows to one of the routing instances a peer address appears in.
+// "" adds nothing; see GlobalPeerRD for the global one.
+func (f *filters) eqPeerRD(col, rd string) {
+	if rd == GlobalPeerRD {
+		f.eq(col, "")
+		return
+	}
+	f.eqNonEmpty(col, rd)
+}
+
 // eqAddr adds `col = toIPv6(?)` for a valid address, and nothing at all for
 // the zero netip.Addr.
 //
@@ -951,6 +961,8 @@ type RouteFilter struct {
 	// eqNonEmpty.
 	Router netip.Addr
 	Peer   netip.Addr
+	// PeerRD narrows Peer to one routing instance; see RIBScope.PeerRD.
+	PeerRD string
 	RIB    string
 
 	// OriginASN and ThroughASN filter on the LIVE AS path, and zero means
@@ -1074,6 +1086,7 @@ func (rf RouteFilter) predicates() *filters {
 	f.eqNonEmpty("r.family", rf.Family)
 	f.eqAddr("r.router_ip", rf.Router)
 	f.eqAddr("r.peer_ip", rf.Peer)
+	f.eqPeerRD("r.peer_rd", rf.PeerRD)
 	f.eqNonEmpty("r.rib", rf.RIB)
 	f.wideASN(rf.OriginASN, rf.ThroughASN)
 	if rf.Community != "" {
@@ -1177,6 +1190,8 @@ type VPNRouteFilter struct {
 	// Router, Peer and RIB mean exactly what RouteFilter's do.
 	Router netip.Addr
 	Peer   netip.Addr
+	// PeerRD narrows Peer to one routing instance; see RIBScope.PeerRD.
+	PeerRD string
 	RIB    string
 
 	// OriginASN and ThroughASN filter on the LIVE AS path, and zero means
@@ -1230,6 +1245,7 @@ func (vf VPNRouteFilter) predicates() *filters {
 	f.eqNonEmpty("r.family", vf.Family)
 	f.eqAddr("r.router_ip", vf.Router)
 	f.eqAddr("r.peer_ip", vf.Peer)
+	f.eqPeerRD("r.peer_rd", vf.PeerRD)
 	f.eqNonEmpty("r.rib", vf.RIB)
 	f.wideASN(vf.OriginASN, vf.ThroughASN)
 	if vf.Community != "" {
@@ -1384,6 +1400,8 @@ type EVPNRouteFilter struct {
 	// VPNRouteFilter's do.
 	Router netip.Addr
 	Peer   netip.Addr
+	// PeerRD narrows Peer to one routing instance; see RIBScope.PeerRD.
+	PeerRD string
 	RIB    string
 
 	// OriginASN and ThroughASN filter on the LIVE AS path, and zero means
@@ -1438,6 +1456,7 @@ func (ef EVPNRouteFilter) predicates() *filters {
 	f.eqNonZero("r.route_type", ef.RouteType)
 	f.eqAddr("r.router_ip", ef.Router)
 	f.eqAddr("r.peer_ip", ef.Peer)
+	f.eqPeerRD("r.peer_rd", ef.PeerRD)
 	f.eqNonEmpty("r.rib", ef.RIB)
 	f.wideASN(ef.OriginASN, ef.ThroughASN)
 	if ef.Community != "" {

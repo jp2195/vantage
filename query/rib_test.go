@@ -189,7 +189,7 @@ func TestRIBPageUnicast(t *testing.T) {
 	router := netip.MustParseAddr(ribFixtureRouterIP)
 	peer := netip.MustParseAddr(ribFixturePeerIP)
 	page := func(cur *RIBCursor) ([]Route, *RIBCursor, error) {
-		return q.RIBPageUnicast(ctx, router, peer, ribFixtureRIB, cur, 2)
+		return q.RIBPageUnicast(ctx, RIBScope{Router: router, Peer: peer, RIB: ribFixtureRIB}, cur, 2)
 	}
 
 	t.Run("a full walk at limit 2 returns every route exactly once", func(t *testing.T) {
@@ -229,7 +229,7 @@ func TestRIBPageUnicast(t *testing.T) {
 		// replaces -- at limit 2 the final page holds 1 row and both readings
 		// agree.
 		pages, cursors := walkRIB(t, func(cur *RIBCursor) ([]Route, *RIBCursor, error) {
-			return q.RIBPageUnicast(ctx, router, peer, ribFixtureRIB, cur, len(ribFixtureUnicastKeys))
+			return q.RIBPageUnicast(ctx, RIBScope{Router: router, Peer: peer, RIB: ribFixtureRIB}, cur, len(ribFixtureUnicastKeys))
 		})
 		if len(pages) != 1 {
 			t.Errorf("the walk took %d pages, want 1 -- a full page is not evidence "+
@@ -244,7 +244,7 @@ func TestRIBPageUnicast(t *testing.T) {
 
 	t.Run("a walk at limit 1 is one page per route, none of them empty", func(t *testing.T) {
 		pages, _ := walkRIB(t, func(cur *RIBCursor) ([]Route, *RIBCursor, error) {
-			return q.RIBPageUnicast(ctx, router, peer, ribFixtureRIB, cur, 1)
+			return q.RIBPageUnicast(ctx, RIBScope{Router: router, Peer: peer, RIB: ribFixtureRIB}, cur, 1)
 		})
 		assertWalkedExactly(t, pages, unicastRIBSpec.keyOf, ribFixtureUnicastKeys)
 		assertPageSizes(t, pages, 1)
@@ -269,7 +269,7 @@ func TestRIBPageUnicast(t *testing.T) {
 	})
 
 	t.Run("the paged answer is the same set as an unpaged one", func(t *testing.T) {
-		rows, cur, err := q.RIBPageUnicast(ctx, router, peer, ribFixtureRIB, nil, 1000)
+		rows, cur, err := q.RIBPageUnicast(ctx, RIBScope{Router: router, Peer: peer, RIB: ribFixtureRIB}, nil, 1000)
 		if err != nil {
 			t.Fatalf("single-page walk: %v", err)
 		}
@@ -326,7 +326,7 @@ func TestRIBPageUnicast(t *testing.T) {
 		// orderings, so this is really a claim that the shared body and the
 		// shared scan loop are in fact shared -- a copy of either that drifted
 		// would show up here first.
-		rows, _, err := q.RIBPageUnicast(ctx, router, peer, ribFixtureRIB, nil, 1000)
+		rows, _, err := q.RIBPageUnicast(ctx, RIBScope{Router: router, Peer: peer, RIB: ribFixtureRIB}, nil, 1000)
 		if err != nil {
 			t.Fatalf("single-page walk: %v", err)
 		}
@@ -379,7 +379,7 @@ func TestRIBPageUnicastAcrossEveryRIB(t *testing.T) {
 	for limit := 1; limit <= len(want); limit++ {
 		t.Run(fmt.Sprintf("at limit %d", limit), func(t *testing.T) {
 			pages, _ := walkRIB(t, func(cur *RIBCursor) ([]Route, *RIBCursor, error) {
-				return q.RIBPageUnicast(ctx, router, peer, "", cur, limit)
+				return q.RIBPageUnicast(ctx, RIBScope{Router: router, Peer: peer}, cur, limit)
 			})
 			assertWalkedExactly(t, pages, unicastRIBSpec.keyOf, want)
 			assertPageSizes(t, pages, limit)
@@ -390,7 +390,7 @@ func TestRIBPageUnicastAcrossEveryRIB(t *testing.T) {
 		// If the fixture ever stopped writing that prefix under two ribs, every
 		// assertion above would still pass and none of them would be about
 		// anything. This is the check that the pair exists at all.
-		rows, _, err := q.RIBPageUnicast(ctx, router, peer, "", nil, 1000)
+		rows, _, err := q.RIBPageUnicast(ctx, RIBScope{Router: router, Peer: peer}, nil, 1000)
 		if err != nil {
 			t.Fatalf("single-page walk: %v", err)
 		}
@@ -413,11 +413,11 @@ func TestRIBPageUnicastAcrossEveryRIB(t *testing.T) {
 		// naming one still returns that rib alone, which is what keeps the
 		// contract's optional ?rib= meaningful in both settings.
 		pages, _ := walkRIB(t, func(cur *RIBCursor) ([]Route, *RIBCursor, error) {
-			return q.RIBPageUnicast(ctx, router, peer, ribFixtureOtherRIB, cur, 2)
+			return q.RIBPageUnicast(ctx, RIBScope{Router: router, Peer: peer, RIB: ribFixtureOtherRIB}, cur, 2)
 		})
 		assertWalkedExactly(t, pages, unicastRIBSpec.keyOf, [][]any{
-			{ribFixtureOtherRIB, ribFixturePrefixTwo, uint32(0)},
-			{ribFixtureOtherRIB, ribFixtureOtherRIBPrefix, uint32(0)},
+			{ribFixtureOtherRIB, "", ribFixturePrefixTwo, uint32(0)},
+			{ribFixtureOtherRIB, "", ribFixtureOtherRIBPrefix, uint32(0)},
 		})
 	})
 }
@@ -445,9 +445,9 @@ func TestRIBPageUnicastRefusesASupersededSession(t *testing.T) {
 			Collector: defaultFixtureCollector,
 			SessionID: ribResetOldSession,
 			Router:    router, Peer: peer, RIB: ribFixtureRIB,
-			Last: []any{ribFixtureRIB, ribResetPrefixA, uint32(0)},
+			Last: []any{ribFixtureRIB, "", ribResetPrefixA, uint32(0)},
 		}
-		rows, cur, err := q.RIBPageUnicast(ctx, router, peer, ribFixtureRIB, stale, 10)
+		rows, cur, err := q.RIBPageUnicast(ctx, RIBScope{Router: router, Peer: peer, RIB: ribFixtureRIB}, stale, 10)
 		if !errors.Is(err, ErrSessionChanged) {
 			t.Fatalf("err = %v, want ErrSessionChanged -- the router reconnected "+
 				"between pages, so the pages already fetched describe a dump that no "+
@@ -467,7 +467,7 @@ func TestRIBPageUnicastRefusesASupersededSession(t *testing.T) {
 	})
 
 	t.Run("a fresh walk pins the new session, not the dump that has rows", func(t *testing.T) {
-		rows, cur, err := q.RIBPageUnicast(ctx, router, peer, ribFixtureRIB, nil, 10)
+		rows, cur, err := q.RIBPageUnicast(ctx, RIBScope{Router: router, Peer: peer, RIB: ribFixtureRIB}, nil, 10)
 		if err != nil {
 			t.Fatalf("fresh walk: %v", err)
 		}
@@ -489,7 +489,7 @@ func TestRIBPageUnicastRefusesASupersededSession(t *testing.T) {
 			Collector: defaultFixtureCollector, SessionID: ribResetNewSession,
 			Router: router, Peer: peer, RIB: ribFixtureRIB,
 		}
-		if _, _, err := q.RIBPageUnicast(ctx, router, peer, ribFixtureRIB, fresh, 10); err != nil {
+		if _, _, err := q.RIBPageUnicast(ctx, RIBScope{Router: router, Peer: peer, RIB: ribFixtureRIB}, fresh, 10); err != nil {
 			t.Fatalf("a cursor pinned to the CURRENT session was refused: %v", err)
 		}
 	})
@@ -507,7 +507,7 @@ func TestRIBPageTwoCollectors(t *testing.T) {
 	peer := netip.MustParseAddr(ribTwoCollectorPeerIP)
 
 	t.Run("a cursor-less walk is refused rather than resolved to one of them", func(t *testing.T) {
-		_, _, err := q.RIBPageUnicast(ctx, router, peer, ribFixtureRIB, nil, 10)
+		_, _, err := q.RIBPageUnicast(ctx, RIBScope{Router: router, Peer: peer, RIB: ribFixtureRIB}, nil, 10)
 		if err == nil {
 			t.Fatal("a router two collectors both monitor resolved to one silently; " +
 				"both ways of picking discard the other collector's entire view without " +
@@ -543,7 +543,7 @@ func TestRIBPageTwoCollectors(t *testing.T) {
 			Collector: ribCollectorA, SessionID: ribTwoCollectorSession,
 			Router: router, Peer: peer, RIB: ribFixtureRIB,
 		}
-		rows, cur, err := q.RIBPageUnicast(ctx, router, peer, ribFixtureRIB, pin, 10)
+		rows, cur, err := q.RIBPageUnicast(ctx, RIBScope{Router: router, Peer: peer, RIB: ribFixtureRIB}, pin, 10)
 		if err != nil {
 			t.Fatalf("walk pinned to %s: %v", ribCollectorA, err)
 		}
@@ -555,8 +555,8 @@ func TestRIBPageTwoCollectors(t *testing.T) {
 		// rows under two keys -- each key duplicated, and a duplicated key is
 		// a route the pager can drop at a page boundary.
 		assertWalkedExactly(t, [][]Route{rows}, unicastRIBSpec.keyOf, [][]any{
-			{ribFixtureRIB, ribTwoCollectorPrefixA, uint32(0)},
-			{ribFixtureRIB, ribTwoCollectorPrefixB, uint32(0)},
+			{ribFixtureRIB, "", ribTwoCollectorPrefixA, uint32(0)},
+			{ribFixtureRIB, "", ribTwoCollectorPrefixB, uint32(0)},
 		})
 		for _, r := range rows {
 			if r.Collector != ribCollectorA {
@@ -634,7 +634,7 @@ func TestRIBPageRejectsAWalkItCannotKey(t *testing.T) {
 		{"no peer", router, netip.Addr{}, ribFixtureRIB, "peer"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			rows, cur, err := q.RIBPageUnicast(ctx, tc.router, tc.peer, tc.rib, nil, 10)
+			rows, cur, err := q.RIBPageUnicast(ctx, RIBScope{Router: tc.router, Peer: tc.peer, RIB: tc.rib}, nil, 10)
 			if !errors.Is(err, ErrBadFilter) {
 				t.Fatalf("err = %v, want ErrBadFilter -- an omitted narrowing here is "+
 					"not a wider answer, it is a broken walk", err)
@@ -649,7 +649,7 @@ func TestRIBPageRejectsAWalkItCannotKey(t *testing.T) {
 	}
 	// The same call with all three present is accepted, so the cases above are
 	// not passing against a function that refuses everything.
-	if _, _, err := q.RIBPageUnicast(ctx, router, peer, ribFixtureRIB, nil, 10); err != nil {
+	if _, _, err := q.RIBPageUnicast(ctx, RIBScope{Router: router, Peer: peer, RIB: ribFixtureRIB}, nil, 10); err != nil {
 		t.Fatalf("a fully specified walk was refused: %v", err)
 	}
 }
@@ -682,22 +682,22 @@ func TestRIBPageRejectsATamperedCursor(t *testing.T) {
 		{"too few key values", RIBCursor{
 			Collector: defaultFixtureCollector, SessionID: ribFixtureCurSession,
 			Router: router, Peer: peer, RIB: ribFixtureRIB,
-			Last: []any{ribFixtureRIB, ribFixturePrefixTwo},
+			Last: []any{ribFixtureRIB, "", ribFixturePrefixTwo},
 		}},
 		{"too many key values", RIBCursor{
 			Collector: defaultFixtureCollector, SessionID: ribFixtureCurSession,
 			Router: router, Peer: peer, RIB: ribFixtureRIB,
-			Last: []any{ribFixtureRIB, ribFixturePrefixTwo, uint32(0), "extra"},
+			Last: []any{ribFixtureRIB, "", ribFixturePrefixTwo, uint32(0), "extra"},
 		}},
 		{"a path_id that survived a JSON round trip as a float", RIBCursor{
 			Collector: defaultFixtureCollector, SessionID: ribFixtureCurSession,
 			Router: router, Peer: peer, RIB: ribFixtureRIB,
-			Last: []any{ribFixtureRIB, ribFixturePrefixTwo, float64(0)},
+			Last: []any{ribFixtureRIB, "", ribFixturePrefixTwo, float64(0)},
 		}},
 		{"a prefix and a path_id transposed", RIBCursor{
 			Collector: defaultFixtureCollector, SessionID: ribFixtureCurSession,
 			Router: router, Peer: peer, RIB: ribFixtureRIB,
-			Last: []any{ribFixtureRIB, uint32(0), ribFixturePrefixTwo},
+			Last: []any{ribFixtureRIB, "", uint32(0), ribFixturePrefixTwo},
 		}},
 		// rib is the one key column with a constrained domain, and a type
 		// check is not a domain check for it: this exact cursor used to reach
@@ -706,27 +706,27 @@ func TestRIBPageRejectsATamperedCursor(t *testing.T) {
 		{"a rib that is not one of the enum's members", RIBCursor{
 			Collector: defaultFixtureCollector, SessionID: ribFixtureCurSession,
 			Router: router, Peer: peer, RIB: ribFixtureRIB,
-			Last: []any{"not_a_rib", ribFixturePrefixTwo, uint32(0)},
+			Last: []any{"not_a_rib", "", ribFixturePrefixTwo, uint32(0)},
 		}},
 		{"an empty rib in the key, which is no enum member either", RIBCursor{
 			Collector: defaultFixtureCollector, SessionID: ribFixtureCurSession,
 			Router: router, Peer: peer, RIB: ribFixtureRIB,
-			Last: []any{"", ribFixturePrefixTwo, uint32(0)},
+			Last: []any{"", "", ribFixturePrefixTwo, uint32(0)},
 		}},
 		{"no router", RIBCursor{
 			Collector: defaultFixtureCollector, SessionID: ribFixtureCurSession,
 			Peer: peer, RIB: ribFixtureRIB,
-			Last: []any{ribFixtureRIB, ribFixturePrefixTwo, uint32(0)},
+			Last: []any{ribFixtureRIB, "", ribFixturePrefixTwo, uint32(0)},
 		}},
 		{"no peer", RIBCursor{
 			Collector: defaultFixtureCollector, SessionID: ribFixtureCurSession,
 			Router: router, RIB: ribFixtureRIB,
-			Last: []any{ribFixtureRIB, ribFixturePrefixTwo, uint32(0)},
+			Last: []any{ribFixtureRIB, "", ribFixturePrefixTwo, uint32(0)},
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cur := tc.cur
-			rows, next, err := q.RIBPageUnicast(ctx, router, peer, ribFixtureRIB, &cur, 10)
+			rows, next, err := q.RIBPageUnicast(ctx, RIBScope{Router: router, Peer: peer, RIB: ribFixtureRIB}, &cur, 10)
 			if !errors.Is(err, ErrBadFilter) {
 				t.Fatalf("err = %v, want ErrBadFilter", err)
 			}
@@ -740,9 +740,9 @@ func TestRIBPageRejectsATamperedCursor(t *testing.T) {
 	good := RIBCursor{
 		Collector: defaultFixtureCollector, SessionID: ribFixtureCurSession,
 		Router: router, Peer: peer, RIB: ribFixtureRIB,
-		Last: []any{ribFixtureRIB, ribFixturePrefixTwo, uint32(0)},
+		Last: []any{ribFixtureRIB, "", ribFixturePrefixTwo, uint32(0)},
 	}
-	if _, _, err := q.RIBPageUnicast(ctx, router, peer, ribFixtureRIB, &good, 10); err != nil {
+	if _, _, err := q.RIBPageUnicast(ctx, RIBScope{Router: router, Peer: peer, RIB: ribFixtureRIB}, &good, 10); err != nil {
 		t.Fatalf("a well-formed cursor was refused: %v", err)
 	}
 }
@@ -758,8 +758,7 @@ func TestRIBPageOnARouterWithNoSessionIsAnEmptyWalk(t *testing.T) {
 	q := requireQuery(t, ctx)
 
 	rows, cur, err := q.RIBPageUnicast(ctx,
-		netip.MustParseAddr("10.0.1.250"), netip.MustParseAddr("10.0.1.251"),
-		ribFixtureRIB, nil, 10)
+		RIBScope{Router: netip.MustParseAddr("10.0.1.250"), Peer: netip.MustParseAddr("10.0.1.251"), RIB: ribFixtureRIB}, nil, 10)
 	if err != nil {
 		t.Fatalf("walk of an unknown router: %v", err)
 	}
@@ -809,8 +808,7 @@ func TestRIBStatementBindsEveryPlaceholder(t *testing.T) {
 	peer := netip.MustParseAddr(ribFixturePeerIP)
 
 	t.Run("unicast, first page", func(t *testing.T) {
-		sql, args, err := ribStatement(testDB, unicastRIBSpec, router, peer,
-			ribFixtureRIB, defaultFixtureCollector, ribFixtureCurSession, nil, 7)
+		sql, args, err := ribStatement(testDB, unicastRIBSpec, RIBScope{Router: router, Peer: peer, RIB: ribFixtureRIB}, defaultFixtureCollector, ribFixtureCurSession, nil, 7)
 		if err != nil {
 			t.Fatalf("ribStatement: %v", err)
 		}
@@ -824,46 +822,43 @@ func TestRIBStatementBindsEveryPlaceholder(t *testing.T) {
 	})
 
 	t.Run("unicast, a later page", func(t *testing.T) {
-		sql, args, err := ribStatement(testDB, unicastRIBSpec, router, peer,
-			ribFixtureRIB, defaultFixtureCollector, ribFixtureCurSession,
-			[]any{ribFixtureRIB, ribFixturePrefixTwo, uint32(0)}, 7)
+		sql, args, err := ribStatement(testDB, unicastRIBSpec, RIBScope{Router: router, Peer: peer, RIB: ribFixtureRIB}, defaultFixtureCollector, ribFixtureCurSession,
+			[]any{ribFixtureRIB, "", ribFixturePrefixTwo, uint32(0)}, 7)
 		if err != nil {
 			t.Fatalf("ribStatement: %v", err)
 		}
 		// router, peer, rib, collector, session, three key columns, limit.
-		assertPlaceholders(t, sql, args, 9)
-		if !strings.Contains(sql, "(r.rib, r.prefix, r.path_id) > (?, ?, ?)") {
+		assertPlaceholders(t, sql, args, 10)
+		if !strings.Contains(sql, "(r.rib, r.peer_rd, r.prefix, r.path_id) > (?, ?, ?, ?)") {
 			t.Errorf("the keyset predicate is missing from the statement:\n%s", sql)
 		}
 	})
 
 	t.Run("an unset rib omits its predicate but keeps its key column", func(t *testing.T) {
-		sql, args, err := ribStatement(testDB, unicastRIBSpec, router, peer,
-			"", defaultFixtureCollector, ribFixtureCurSession,
-			[]any{ribFixtureRIB, ribFixturePrefixTwo, uint32(0)}, 7)
+		sql, args, err := ribStatement(testDB, unicastRIBSpec, RIBScope{Router: router, Peer: peer}, defaultFixtureCollector, ribFixtureCurSession,
+			[]any{ribFixtureRIB, "", ribFixturePrefixTwo, uint32(0)}, 7)
 		if err != nil {
 			t.Fatalf("ribStatement: %v", err)
 		}
 		// router, peer, collector, session, three key columns, limit -- one
 		// fewer than the rib-scoped case, and the missing one is the filter,
 		// not the key.
-		assertPlaceholders(t, sql, args, 8)
+		assertPlaceholders(t, sql, args, 9)
 		if strings.Contains(sql, "r.rib = ?") {
 			t.Errorf("an unset rib still rendered a rib predicate:\n%s", sql)
 		}
-		if !strings.Contains(sql, "(r.rib, r.prefix, r.path_id) > (?, ?, ?)") {
+		if !strings.Contains(sql, "(r.rib, r.peer_rd, r.prefix, r.path_id) > (?, ?, ?, ?)") {
 			t.Errorf("the key lost its rib column when the FILTER was omitted; the "+
 				"two are independent, and a key without rib ties every row a peer "+
 				"reports under more than one:\n%s", sql)
 		}
-		if !strings.Contains(sql, "ORDER BY r.rib, r.prefix, r.path_id") {
+		if !strings.Contains(sql, "ORDER BY r.rib, r.peer_rd, r.prefix, r.path_id") {
 			t.Errorf("the ORDER BY lost its rib column:\n%s", sql)
 		}
 	})
 
 	t.Run("evpn binds the family ahead of the filter and the limit after it", func(t *testing.T) {
-		sql, args, err := ribStatement(testDB, evpnRIBSpec, router, peer,
-			ribFixtureRIB, defaultFixtureCollector, ribFixtureCurSession, nil, 7)
+		sql, args, err := ribStatement(testDB, evpnRIBSpec, RIBScope{Router: router, Peer: peer, RIB: ribFixtureRIB}, defaultFixtureCollector, ribFixtureCurSession, nil, 7)
 		if err != nil {
 			t.Fatalf("ribStatement: %v", err)
 		}
@@ -880,8 +875,7 @@ func TestRIBStatementBindsEveryPlaceholder(t *testing.T) {
 	})
 
 	t.Run("a limit above the maximum is clamped, not honored", func(t *testing.T) {
-		_, args, err := ribStatement(testDB, unicastRIBSpec, router, peer,
-			ribFixtureRIB, defaultFixtureCollector, ribFixtureCurSession, nil, 50000)
+		_, args, err := ribStatement(testDB, unicastRIBSpec, RIBScope{Router: router, Peer: peer, RIB: ribFixtureRIB}, defaultFixtureCollector, ribFixtureCurSession, nil, 50000)
 		if err != nil {
 			t.Fatalf("ribStatement: %v", err)
 		}
@@ -893,8 +887,7 @@ func TestRIBStatementBindsEveryPlaceholder(t *testing.T) {
 	})
 
 	t.Run("a limit at or below zero takes the default", func(t *testing.T) {
-		_, args, err := ribStatement(testDB, unicastRIBSpec, router, peer,
-			ribFixtureRIB, defaultFixtureCollector, ribFixtureCurSession, nil, 0)
+		_, args, err := ribStatement(testDB, unicastRIBSpec, RIBScope{Router: router, Peer: peer, RIB: ribFixtureRIB}, defaultFixtureCollector, ribFixtureCurSession, nil, 0)
 		if err != nil {
 			t.Fatalf("ribStatement: %v", err)
 		}
@@ -904,8 +897,7 @@ func TestRIBStatementBindsEveryPlaceholder(t *testing.T) {
 	})
 
 	t.Run("the pin is in the statement, not only in the pin check", func(t *testing.T) {
-		sql, args, err := ribStatement(testDB, unicastRIBSpec, router, peer,
-			ribFixtureRIB, defaultFixtureCollector, ribFixtureCurSession, nil, 7)
+		sql, args, err := ribStatement(testDB, unicastRIBSpec, RIBScope{Router: router, Peer: peer, RIB: ribFixtureRIB}, defaultFixtureCollector, ribFixtureCurSession, nil, 7)
 		if err != nil {
 			t.Fatalf("ribStatement: %v", err)
 		}
@@ -925,16 +917,15 @@ func TestRIBStatementBindsEveryPlaceholder(t *testing.T) {
 	})
 
 	t.Run("unicast keys, a later page", func(t *testing.T) {
-		sql, args, err := ribKeysStatement(testDB, unicastRIBSpec, router, peer,
-			ribFixtureRIB, defaultFixtureCollector, ribFixtureCurSession,
-			[]any{ribFixtureRIB, ribFixturePrefixTwo, uint32(0)}, 7)
+		sql, args, err := ribKeysStatement(testDB, unicastRIBSpec, RIBScope{Router: router, Peer: peer, RIB: ribFixtureRIB}, defaultFixtureCollector, ribFixtureCurSession,
+			[]any{ribFixtureRIB, "", ribFixturePrefixTwo, uint32(0)}, 7)
 		if err != nil {
 			t.Fatalf("ribKeysStatement: %v", err)
 		}
 		// The five narrowings, three key columns, the limit. No lead: phase
 		// one binds none, which TestRIBSpecsWithKeysBodyBindNoLead states as
 		// an invariant rather than an observation.
-		assertPlaceholders(t, sql, args, 9)
+		assertPlaceholders(t, sql, args, 10)
 		if got := args[len(args)-1]; got != 8 {
 			t.Errorf("the bound limit is %v, want 8 -- phase one carries the probe row, "+
 				"because it is phase one that decides how long the page is", got)
@@ -952,21 +943,20 @@ func TestRIBStatementBindsEveryPlaceholder(t *testing.T) {
 		// two-phase reader is faster than the one it replaced. A mutation
 		// pass over the reader found nothing that failed when the bound was
 		// removed, which is what this subtest is answering.
-		last := []any{ribFixtureRIB, ribFixturePrefixTwo, uint32(0)}
-		upto := []any{ribFixtureRIB, ribFixturePrefixThree, uint32(0)}
-		sql, args, err := ribAttrsStatement(testDB, unicastRIBSpec, router, peer,
-			ribFixtureRIB, defaultFixtureCollector, ribFixtureCurSession, last, upto)
+		last := []any{ribFixtureRIB, "", ribFixturePrefixTwo, uint32(0)}
+		upto := []any{ribFixtureRIB, "", ribFixturePrefixThree, uint32(0)}
+		sql, args, err := ribAttrsStatement(testDB, unicastRIBSpec, RIBScope{Router: router, Peer: peer, RIB: ribFixtureRIB}, defaultFixtureCollector, ribFixtureCurSession, last, upto)
 		if err != nil {
 			t.Fatalf("ribAttrsStatement: %v", err)
 		}
-		// Five narrowings, three key columns opening the range, three closing
+		// Five narrowings, four key columns opening the range, four closing
 		// it. No limit: the range is the bound, and a LIMIT here would cap a
 		// phase two that disagreed with phase one instead of letting the
 		// comparison see it.
-		assertPlaceholders(t, sql, args, 11)
+		assertPlaceholders(t, sql, args, 13)
 		for _, want := range []string{
-			"(r.rib, r.prefix, r.path_id) > (?, ?, ?)",
-			"(r.rib, r.prefix, r.path_id) <= (?, ?, ?)",
+			"(r.rib, r.peer_rd, r.prefix, r.path_id) > (?, ?, ?, ?)",
+			"(r.rib, r.peer_rd, r.prefix, r.path_id) <= (?, ?, ?, ?)",
 		} {
 			if !strings.Contains(sql, want) {
 				t.Errorf("the attributes statement is missing %q, so it no longer reads "+
@@ -983,14 +973,13 @@ func TestRIBStatementBindsEveryPlaceholder(t *testing.T) {
 	t.Run("unicast attributes on the first page open at the bottom", func(t *testing.T) {
 		// No cursor, so no lower bound -- but the upper bound is still there,
 		// which is what keeps page one from reading the whole peer.
-		upto := []any{ribFixtureRIB, ribFixturePrefixThree, uint32(0)}
-		sql, args, err := ribAttrsStatement(testDB, unicastRIBSpec, router, peer,
-			ribFixtureRIB, defaultFixtureCollector, ribFixtureCurSession, nil, upto)
+		upto := []any{ribFixtureRIB, "", ribFixturePrefixThree, uint32(0)}
+		sql, args, err := ribAttrsStatement(testDB, unicastRIBSpec, RIBScope{Router: router, Peer: peer, RIB: ribFixtureRIB}, defaultFixtureCollector, ribFixtureCurSession, nil, upto)
 		if err != nil {
 			t.Fatalf("ribAttrsStatement: %v", err)
 		}
-		assertPlaceholders(t, sql, args, 8)
-		if !strings.Contains(sql, "(r.rib, r.prefix, r.path_id) <= (?, ?, ?)") {
+		assertPlaceholders(t, sql, args, 9)
+		if !strings.Contains(sql, "(r.rib, r.peer_rd, r.prefix, r.path_id) <= (?, ?, ?, ?)") {
 			t.Errorf("page one's attributes statement has no upper bound:\n%s", sql)
 		}
 	})
@@ -1037,16 +1026,16 @@ func TestRIBOrderAndKeysetNameTheSameColumns(t *testing.T) {
 		key  []ribKeyCol
 		last []any
 	}{
-		{"unicast", unicastRIBKey, []any{"in_pre", "10.0.0.0/24", uint32(0)}},
-		{"vpn", vpnRIBKey, []any{"in_pre", "65001:1", "10.0.0.0/24", uint32(0)}},
+		{"unicast", unicastRIBKey, []any{"in_pre", "", "10.0.0.0/24", uint32(0)}},
+		{"vpn", vpnRIBKey, []any{"in_pre", "", "65001:1", "10.0.0.0/24", uint32(0)}},
 		{"evpn", evpnRIBKey, []any{
-			"in_pre", uint8(2), "65001:1", "", "aa:bb:cc:00:00:01", "", uint32(0), "", uint32(0),
+			"in_pre", "", uint8(2), "65001:1", "", "aa:bb:cc:00:00:01", "", uint32(0), "", uint32(0), uint64(0),
 		}},
-		{"ls_nodes", lsNodesKey, []any{"in_pre", "0a0000f1", uint64(12345)}},
-		{"ls_prefixes", lsPrefixesKey, []any{"in_pre", "10.90.7.0/24", uint64(12345)}},
+		{"ls_nodes", lsNodesKey, []any{"in_pre", "", "0a0000f1", uint64(12345), uint64(0)}},
+		{"ls_prefixes", lsPrefixesKey, []any{"in_pre", "", "10.90.7.0/24", uint64(12345), uint64(0)}},
 		{"ls_links", lsLinksKey, []any{
-			"in_pre", "0a0000b0", uint64(12345), uint64(67890),
-			uint32(1), uint32(2), "10.2.1.1", "10.2.1.2",
+			"in_pre", "", "0a0000b0", uint64(12345), uint64(67890),
+			uint32(1), uint32(2), "10.2.1.1", "10.2.1.2", uint64(0),
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1323,8 +1312,7 @@ func TestRIBPageKeysAreTheirStatementsUnpinnedGroupBy(t *testing.T) {
 func renderRIBWalk[T any](t *testing.T, spec ribSpec[T]) string {
 	t.Helper()
 	sql, _, err := ribStatement(testDB, spec,
-		netip.MustParseAddr(ribFixtureRouterIP), netip.MustParseAddr(ribFixturePeerIP),
-		ribFixtureRIB, defaultFixtureCollector, ribFixtureCurSession, nil, 7)
+		RIBScope{Router: netip.MustParseAddr(ribFixtureRouterIP), Peer: netip.MustParseAddr(ribFixturePeerIP), RIB: ribFixtureRIB}, defaultFixtureCollector, ribFixtureCurSession, nil, 7)
 	if err != nil {
 		t.Fatalf("ribStatement(%s): %v", spec.what, err)
 	}
@@ -1343,8 +1331,7 @@ func renderRIBKeysWalk[T any](t *testing.T, spec ribSpec[T]) string {
 			"to render", spec.what)
 	}
 	sql, _, err := ribKeysStatement(testDB, spec,
-		netip.MustParseAddr(ribFixtureRouterIP), netip.MustParseAddr(ribFixturePeerIP),
-		ribFixtureRIB, defaultFixtureCollector, ribFixtureCurSession, nil, 7)
+		RIBScope{Router: netip.MustParseAddr(ribFixtureRouterIP), Peer: netip.MustParseAddr(ribFixturePeerIP), RIB: ribFixtureRIB}, defaultFixtureCollector, ribFixtureCurSession, nil, 7)
 	if err != nil {
 		t.Fatalf("ribKeysStatement(%s): %v", spec.what, err)
 	}
@@ -1397,10 +1384,8 @@ func outerGroupBy(t *testing.T, body, from string) []string {
 			"cannot tell where the column list ends:\n%s", tail)
 	}
 	var out []string
-	for c := range strings.SplitSeq(cols, ",") {
-		// TrimSpace, because evpnRoutesSQL's GROUP BY wraps onto a second,
-		// indented line.
-		if c = strings.TrimSpace(c); c == "" {
+	for _, c := range splitColumns(cols) {
+		if c == "" {
 			t.Fatalf("the outer GROUP BY has an empty column in it: %q", cols)
 		}
 		out = append(out, c)
@@ -1491,7 +1476,7 @@ func TestRIBPageVPN(t *testing.T) {
 	router := netip.MustParseAddr(ribVPNRouterIP)
 	peer := netip.MustParseAddr(ribVPNPeerIP)
 	page := func(cur *RIBCursor) ([]VPNRoute, *RIBCursor, error) {
-		return q.RIBPageVPN(ctx, router, peer, ribFixtureRIB, cur, 2)
+		return q.RIBPageVPN(ctx, RIBScope{Router: router, Peer: peer, RIB: ribFixtureRIB}, cur, 2)
 	}
 
 	t.Run("a full walk at limit 2 returns every route exactly once", func(t *testing.T) {
@@ -1512,7 +1497,7 @@ func TestRIBPageVPN(t *testing.T) {
 		want := ribFixtureVPNKeysEveryRIB
 		for limit := 1; limit <= len(want); limit++ {
 			pages, _ := walkRIB(t, func(cur *RIBCursor) ([]VPNRoute, *RIBCursor, error) {
-				return q.RIBPageVPN(ctx, router, peer, "", cur, limit)
+				return q.RIBPageVPN(ctx, RIBScope{Router: router, Peer: peer}, cur, limit)
 			})
 			assertWalkedExactly(t, pages, vpnRIBSpec.keyOf, want)
 			assertPageSizes(t, pages, limit)
@@ -1524,7 +1509,7 @@ func TestRIBPageVPN(t *testing.T) {
 		// sorts first under the walk's (rd, prefix, path_id) key -- so a walk
 		// that treated the empty RD as "no cursor value yet" would either drop
 		// this route or restart at it forever.
-		rows, _, err := q.RIBPageVPN(ctx, router, peer, ribFixtureRIB, nil, 1000)
+		rows, _, err := q.RIBPageVPN(ctx, RIBScope{Router: router, Peer: peer, RIB: ribFixtureRIB}, nil, 1000)
 		if err != nil {
 			t.Fatalf("single-page walk: %v", err)
 		}
@@ -1558,7 +1543,7 @@ func TestRIBPageEVPN(t *testing.T) {
 	router := netip.MustParseAddr(ribEVPNRouterIP)
 	peer := netip.MustParseAddr(ribEVPNPeerIP)
 	page := func(cur *RIBCursor) ([]EVPNRoute, *RIBCursor, error) {
-		return q.RIBPageEVPN(ctx, router, peer, ribFixtureRIB, cur, 2)
+		return q.RIBPageEVPN(ctx, RIBScope{Router: router, Peer: peer, RIB: ribFixtureRIB}, cur, 2)
 	}
 
 	t.Run("a full walk at limit 2 returns every NLRI exactly once", func(t *testing.T) {
@@ -1580,7 +1565,7 @@ func TestRIBPageEVPN(t *testing.T) {
 		want := ribFixtureEVPNKeysEveryRIB
 		for limit := 1; limit <= len(want); limit++ {
 			pages, _ := walkRIB(t, func(cur *RIBCursor) ([]EVPNRoute, *RIBCursor, error) {
-				return q.RIBPageEVPN(ctx, router, peer, "", cur, limit)
+				return q.RIBPageEVPN(ctx, RIBScope{Router: router, Peer: peer}, cur, limit)
 			})
 			assertWalkedExactly(t, pages, evpnRIBSpec.keyOf, want)
 			assertPageSizes(t, pages, limit)
@@ -1588,23 +1573,20 @@ func TestRIBPageEVPN(t *testing.T) {
 	})
 
 	t.Run("routes that differ only in one NLRI component stay apart", func(t *testing.T) {
-		// The fixture's first three keys differ only in ip and only in esi. A
-		// key missing either column ties two of them together, and a tie in a
-		// keyset walk is a route dropped the moment it straddles a page
-		// boundary -- which, at limit 2 over five rows, it does.
-		rows, _, err := q.RIBPageEVPN(ctx, router, peer, ribFixtureRIB, nil, 1000)
+		// The fixture's type-2 pair differs only in ip and its type-1 pair only
+		// in esi. A key missing either column ties two of them together, and a
+		// tie in a keyset walk is a route dropped the moment it straddles a
+		// page boundary.
+		rows, _, err := q.RIBPageEVPN(ctx, RIBScope{Router: router, Peer: peer, RIB: ribFixtureRIB}, nil, 1000)
 		if err != nil {
 			t.Fatalf("single-page walk: %v", err)
 		}
-		n := 0
+		n := map[uint8]int{}
 		for _, r := range rows {
-			if r.RouteType == 2 && r.MAC == ribEVPNMac {
-				n++
-			}
+			n[r.RouteType]++
 		}
-		if n != 3 {
-			t.Errorf("got %d type-2 routes under one MAC, want 3 -- they differ only "+
-				"in ip and in esi, and both are part of the NLRI key: %+v", n, rows)
+		if n[2] != 2 || n[1] != 2 {
+			t.Errorf("got %d type-2 routes and %d type-1, want 2 of each: %+v", n[2], n[1], rows)
 		}
 	})
 
@@ -1645,7 +1627,7 @@ func TestRIBPageRefusesACursorFromADifferentWalk(t *testing.T) {
 
 	// Page one of a real, rib-scoped walk: every case below reuses this
 	// cursor, so none of them can pass because the cursor was malformed.
-	_, cur, err := q.RIBPageUnicast(ctx, router, peer, ribFixtureRIB, nil, 2)
+	_, cur, err := q.RIBPageUnicast(ctx, RIBScope{Router: router, Peer: peer, RIB: ribFixtureRIB}, nil, 2)
 	if err != nil {
 		t.Fatalf("page 1: %v", err)
 	}
@@ -1681,7 +1663,7 @@ func TestRIBPageRefusesACursorFromADifferentWalk(t *testing.T) {
 		{"a router changed mid-walk", netip.MustParseAddr(ribFixtureOtherRouterIP), peer, ribFixtureRIB},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			rows, next, err := q.RIBPageUnicast(ctx, tc.router, tc.peer, tc.rib, cur, 2)
+			rows, next, err := q.RIBPageUnicast(ctx, RIBScope{Router: tc.router, Peer: tc.peer, RIB: tc.rib}, cur, 2)
 			if !errors.Is(err, ErrBadFilter) {
 				t.Fatalf("err = %v, want ErrBadFilter -- a cursor reinterpreted against "+
 					"a different scope answers rather than failing, and the answer is "+
@@ -1695,7 +1677,7 @@ func TestRIBPageRefusesACursorFromADifferentWalk(t *testing.T) {
 
 	// The same cursor, unchanged, still walks -- so none of the refusals above
 	// is passing because page 2 was broken to begin with.
-	if _, _, err := q.RIBPageUnicast(ctx, router, peer, ribFixtureRIB, cur, 2); err != nil {
+	if _, _, err := q.RIBPageUnicast(ctx, RIBScope{Router: router, Peer: peer, RIB: ribFixtureRIB}, cur, 2); err != nil {
 		t.Fatalf("the unmodified cursor was refused: %v", err)
 	}
 }
@@ -1925,7 +1907,7 @@ func TestRIBPageUnicastTwoPhaseMatchesOneStatement(t *testing.T) {
 	for _, limit := range []int{1, 2, 3, 4, 5, 6, 7} {
 		t.Run(fmt.Sprintf("limit %d", limit), func(t *testing.T) {
 			twoPhase, _ := walkRIB(t, func(cur *RIBCursor) ([]Route, *RIBCursor, error) {
-				return q.RIBPageUnicast(ctx, router, peer, "", cur, limit)
+				return q.RIBPageUnicast(ctx, RIBScope{Router: router, Peer: peer}, cur, limit)
 			})
 			// The reference reader is the shipped one, reached by clearing the
 			// field that selects the two-phase fetch -- not a copy of it, and
@@ -1934,7 +1916,7 @@ func TestRIBPageUnicastTwoPhaseMatchesOneStatement(t *testing.T) {
 			oneStatementSpec := unicastRIBSpec
 			oneStatementSpec.keysBody = ""
 			oneStatement, _ := walkRIB(t, func(cur *RIBCursor) ([]Route, *RIBCursor, error) {
-				return ribPage(ctx, q, oneStatementSpec, router, peer, "", cur, limit)
+				return ribPage(ctx, q, oneStatementSpec, RIBScope{Router: router, Peer: peer}, cur, limit)
 			})
 
 			flat := func(pages [][]Route) []Route {
@@ -1982,7 +1964,7 @@ func TestRIBPageUnicastTwoPhaseMatchesOneStatement(t *testing.T) {
 		// scope reports 10.6.6.6, and one that drops the route entirely
 		// returns five routes instead of six.
 		pages, _ := walkRIB(t, func(cur *RIBCursor) ([]Route, *RIBCursor, error) {
-			return q.RIBPageUnicast(ctx, router, peer, "", cur, 2)
+			return q.RIBPageUnicast(ctx, RIBScope{Router: router, Peer: peer}, cur, 2)
 		})
 		var found *Route
 		for _, p := range pages {
@@ -2005,7 +1987,7 @@ func TestRIBPageUnicastTwoPhaseMatchesOneStatement(t *testing.T) {
 
 	t.Run("a re-advertised route reports its newest attributes", func(t *testing.T) {
 		pages, _ := walkRIB(t, func(cur *RIBCursor) ([]Route, *RIBCursor, error) {
-			return q.RIBPageUnicast(ctx, router, peer, ribParityRIB, cur, 3)
+			return q.RIBPageUnicast(ctx, RIBScope{Router: router, Peer: peer, RIB: ribParityRIB}, cur, 3)
 		})
 		for _, p := range pages {
 			for _, r := range p {
@@ -2064,10 +2046,10 @@ func TestRIBPageUnicastOnADownPeerIsAnEmptyWalk(t *testing.T) {
 		page func(cur *RIBCursor) ([]Route, *RIBCursor, error)
 	}{
 		{"two-phase", func(cur *RIBCursor) ([]Route, *RIBCursor, error) {
-			return q.RIBPageUnicast(ctx, router, peer, "", cur, 10)
+			return q.RIBPageUnicast(ctx, RIBScope{Router: router, Peer: peer}, cur, 10)
 		}},
 		{"one statement", func(cur *RIBCursor) ([]Route, *RIBCursor, error) {
-			return ribPage(ctx, q, oneStatementSpec, router, peer, "", cur, 10)
+			return ribPage(ctx, q, oneStatementSpec, RIBScope{Router: router, Peer: peer}, cur, 10)
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -2142,8 +2124,7 @@ func TestRIBUnicastKeysPhaseMatchesTheAttributesPhase(t *testing.T) {
 					// reader runs it: limit+1 rows, probe row included, so the
 					// comparison covers the row ribPage reads as "there is
 					// another page" rather than stopping one short of it.
-					stmt, args, err := ribStatement(q.db, unicastRIBSpec, router, peer,
-						tc.rib, defaultFixtureCollector, ribParityCurSess, last, limit)
+					stmt, args, err := ribStatement(q.db, unicastRIBSpec, RIBScope{Router: router, Peer: peer, RIB: tc.rib}, defaultFixtureCollector, ribParityCurSess, last, limit)
 					if err != nil {
 						t.Fatalf("page %d, attributes statement: %v", page, err)
 					}
@@ -2156,8 +2137,7 @@ func TestRIBUnicastKeysPhaseMatchesTheAttributesPhase(t *testing.T) {
 						want[i] = unicastRIBSpec.keyOf(r)
 					}
 
-					keysStmt, keysArgs, err := ribKeysStatement(q.db, unicastRIBSpec, router,
-						peer, tc.rib, defaultFixtureCollector, ribParityCurSess, last, limit)
+					keysStmt, keysArgs, err := ribKeysStatement(q.db, unicastRIBSpec, RIBScope{Router: router, Peer: peer, RIB: tc.rib}, defaultFixtureCollector, ribParityCurSess, last, limit)
 					if err != nil {
 						t.Fatalf("page %d, keys statement: %v", page, err)
 					}
@@ -2246,8 +2226,7 @@ func assertKeysBodyBindsNoLead[T any](t *testing.T, spec ribSpec[T]) {
 	// selects no attributes and defines none of them. No RIB filter emits one
 	// today; the day one does, phase two resolves the alias and phase one
 	// raises UNKNOWN_IDENTIFIER, on the fast path only.
-	f, err := ribPageFilters(spec, netip.MustParseAddr(ribFixtureRouterIP),
-		netip.MustParseAddr(ribFixturePeerIP), ribFixtureRIB,
+	f, err := ribPageFilters(spec, RIBScope{Router: netip.MustParseAddr(ribFixtureRouterIP), Peer: netip.MustParseAddr(ribFixturePeerIP), RIB: ribFixtureRIB},
 		defaultFixtureCollector, ribFixtureCurSession, nil)
 	if err != nil {
 		t.Fatalf("ribPageFilters(%s): %v", spec.what, err)
@@ -2261,8 +2240,7 @@ func assertKeysBodyBindsNoLead[T any](t *testing.T, spec ribSpec[T]) {
 	}
 
 	sql, args, err := ribKeysStatement(testDB, spec,
-		netip.MustParseAddr(ribFixtureRouterIP), netip.MustParseAddr(ribFixturePeerIP),
-		ribFixtureRIB, defaultFixtureCollector, ribFixtureCurSession, nil, 7)
+		RIBScope{Router: netip.MustParseAddr(ribFixtureRouterIP), Peer: netip.MustParseAddr(ribFixturePeerIP), RIB: ribFixtureRIB}, defaultFixtureCollector, ribFixtureCurSession, nil, 7)
 	if err != nil {
 		t.Fatalf("ribKeysStatement(%s): %v", spec.what, err)
 	}
@@ -2333,7 +2311,7 @@ func TestRIBPageUnicastSurvivesAWithdrawalBetweenThePhases(t *testing.T) {
 		insertRouteUnicastEvent(t, ctx, q, routeUnicastFixture{
 			RouterIP: ribParityRouterIP, RouterSysname: ribParitySysname,
 			PeerIP: ribParityPeerIP, RIB: withdrawn[0].(string),
-			Prefix: withdrawn[1].(string), PathID: withdrawn[2].(uint32),
+			Prefix: withdrawn[2].(string), PathID: withdrawn[3].(uint32),
 			PeerASN: 65000, PeerBGPID: ribParityPeerIP,
 			SessionID: ribParityCurSess, Seq: 900, StreamSeq: 900,
 			IsWithdraw: 1, NextHop: "10.9.9.1",
@@ -2346,7 +2324,7 @@ func TestRIBPageUnicastSurvivesAWithdrawalBetweenThePhases(t *testing.T) {
 	}
 
 	pages, _ := walkRIB(t, func(cur *RIBCursor) ([]Route, *RIBCursor, error) {
-		return raced.RIBPageUnicast(ctx, router, peer, "", cur, 2)
+		return raced.RIBPageUnicast(ctx, RIBScope{Router: router, Peer: peer}, cur, 2)
 	})
 	if !hooked.fired {
 		t.Fatalf("the hook never fired, so no withdrawal raced the page and this "+

@@ -1490,21 +1490,23 @@ func TestSessionPublishesTypedLinkState(t *testing.T) {
 	}
 
 	// XRd 26.1.1 sends TLV 258 (Link Local/Remote
-	// Identifiers) inside the BGP-LS Attribute, not the Link NLRI -- so this
-	// value can only reach the envelope if lsLinkMessage's fallback to
-	// bgp.LsAttrs.HasLinkID actually runs, end to end, through the real
-	// collector session (not just DecodeLsAttrs in isolation, which
-	// bgp.TestDecodeLsAttrsLink already covers). Confirmed against this
-	// fixture directly: the link between 10.255.0.2 and 10.255.0.5 carries
+	// Identifiers) inside the BGP-LS Attribute, not the Link NLRI. A
+	// withdrawal carries no attribute, so these values are kept apart from the
+	// NLRI's own: in the route's identity they would leave a withdrawn link
+	// in current state. The link between 10.255.0.2 and 10.255.0.5 carries
 	// local=4 remote=3.
 	var gotLinkID bool
 	for _, l := range links {
-		if l.GetLinkLocalId() == 4 && l.GetLinkRemoteId() == 3 {
+		if l.GetLinkLocalId() != 0 || l.GetLinkRemoteId() != 0 {
+			t.Errorf("link ids %d/%d from the attribute are in the link's identity",
+				l.GetLinkLocalId(), l.GetLinkRemoteId())
+		}
+		if l.GetAttrLinkLocalId() == 4 && l.GetAttrLinkRemoteId() == 3 {
 			gotLinkID = true
 		}
 	}
 	if !gotLinkID {
-		t.Errorf("no link with link_local_id=4 link_remote_id=3 (the real captured attribute-side value) among %d links", len(links))
+		t.Errorf("no link with attr_link_local_id=4 attr_link_remote_id=3 (the real captured attribute-side value) among %d links", len(links))
 	}
 }
 
@@ -1921,5 +1923,52 @@ func TestSessionLsNodeNameInvalidUTF8StillMarshals(t *testing.T) {
 	}
 	if _, err := proto.Marshal(ev.Env); err != nil {
 		t.Fatalf("marshal: %v", err)
+	}
+}
+
+// A peer's BGP sessions are numbered once each, however many views the router
+// mirrors and however many Peer Downs it sends for them, and one peer's number
+// says nothing about another's.
+func TestSessionNumbersAPeersBGPSessions(t *testing.T) {
+	s := newTestSession()
+	pre, other := peerHdr(), peerHdr()
+	other.Type, other.Distinguisher = bmp.PeerTypeRD, 65000<<32|10
+	post := pre
+	post.Flags |= 0x40
+
+	send := func(raw []byte) uint32 {
+		t.Helper()
+		return mustOne(t, s.Handle(mustMsg(t, raw))).Env.GetPeerSession()
+	}
+	up := func(ph bmp.PeerHeader, port uint16) []byte {
+		return bmptest.PeerUp(ph, netip.MustParseAddr("10.0.0.1"), 179, port, fullCaps(), fullCaps(), 65000, 65001)
+	}
+	route := func(ph bmp.PeerHeader) []byte {
+		return bmptest.RouteMonitoring(ph, bgp.BuildUpdate{
+			Announced: []bgp.Prefix{{Prefix: netip.MustParsePrefix("192.0.2.0/24")}}, NextHop: netip.MustParseAddr("10.0.0.9"),
+		})
+	}
+	for i, step := range []struct {
+		what string
+		raw  []byte
+		want uint32
+	}{
+		{"pre-policy up", up(pre, 33001), 1},
+		{"post-policy up", up(post, 33001), 1},
+		{"post-policy route", route(post), 1},
+		{"VRF peer up", up(other, 33002), 1},
+		{"pre-policy down ends session 1", bmptest.PeerDown(pre, 2, nil), 1},
+		{"post-policy down reports the same end", bmptest.PeerDown(post, 2, nil), 1},
+		{"pre-policy up again", up(pre, 33003), 2},
+		{"post-policy up again", up(post, 33003), 2},
+		{"pre-policy route", route(pre), 2},
+		{"a repeated Peer Up", up(pre, 33003), 2},
+		{"a Peer Up with new ports", up(pre, 33004), 3},
+		{"the other view's Peer Up for it", up(post, 33004), 3},
+		{"VRF peer route", route(other), 1},
+	} {
+		if got := send(step.raw); got != step.want {
+			t.Errorf("step %d, %s: peer_session = %d, want %d", i, step.what, got, step.want)
+		}
 	}
 }

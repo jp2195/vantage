@@ -35,6 +35,9 @@ const withdrawLabel = 0x800000
 // entire remaining NLRI; real stacks are one or two deep.
 const maxLabelStack = 16
 
+// FormatRD renders the 8 bytes of a route distinguisher as RFC 4364 4.2 text.
+func FormatRD(b [8]byte) (string, error) { return decodeRD(b[:]) }
+
 // decodeRD renders an 8-byte Route Distinguisher as text (RFC 4364 §4.2).
 // The three type encodings lay their fields out differently, so a misread
 // produces a plausible-looking RD rather than an error -- hence the explicit

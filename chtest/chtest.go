@@ -363,3 +363,40 @@ func requireConn(ctx context.Context, db string) (driver.Conn, error) {
 	}
 	return conn, nil
 }
+
+// laterColumns are the identity columns the archive tables gained after the
+// fixtures that insert positionally were written. PrepareFixture leaves them to
+// their defaults.
+var laterColumns = map[string]bool{
+	"peer_rd": true, "peer_session": true, "nlri_hash": true,
+	"attr_link_local_id": true, "attr_link_remote_id": true,
+}
+
+// PrepareFixture opens a batch for a fixture that appends a row's values by
+// position: every column of table that can be inserted, in the table's own
+// order, except laterColumns.
+func PrepareFixture(ctx context.Context, conn driver.Conn, db, table string) (driver.Batch, error) {
+	rows, err := conn.Query(ctx, "SELECT name FROM system.columns WHERE database = ? AND table = ? "+
+		"AND default_kind NOT IN ('MATERIALIZED', 'ALIAS') ORDER BY position", db, table)
+	if err != nil {
+		return nil, fmt.Errorf("read the columns of %s.%s: %w", db, table, err)
+	}
+	defer rows.Close()
+	var cols []string
+	for rows.Next() {
+		var c string
+		if err := rows.Scan(&c); err != nil {
+			return nil, fmt.Errorf("read the columns of %s.%s: %w", db, table, err)
+		}
+		if !laterColumns[c] {
+			cols = append(cols, c)
+		}
+	}
+	if rows.Err() == nil && len(cols) == 0 {
+		return nil, fmt.Errorf("%s.%s has no columns", db, table)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read the columns of %s.%s: %w", db, table, err)
+	}
+	return conn.PrepareBatch(ctx, fmt.Sprintf("INSERT INTO %s.%s (%s)", db, table, strings.Join(cols, ", ")))
+}

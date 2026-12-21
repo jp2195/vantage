@@ -6,6 +6,7 @@
         "RouterIP": "10.250.1.2",
         "PeerIP": "10.250.2.4",
         "NextHop": "10.250.9.4",
+        "PeerRD": "",
         "Collector": "parity-c2",
         "RIB": "in_pre",
         "Family": "ipv4u",

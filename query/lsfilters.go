@@ -77,7 +77,9 @@ func (s LSState) predicate() (string, error) {
 // ParseProtocol refuses it, so 0 is free to mean "not asked" there.
 type LSNodeFilter struct {
 	Router, Peer netip.Addr
-	RIB          string
+	// PeerRD narrows Peer to one routing instance; see RIBScope.PeerRD.
+	PeerRD string
+	RIB    string
 
 	Protocol uint8
 	Area     *uint32
@@ -171,6 +173,7 @@ func (f LSNodeFilter) predicates() (*filters, error) {
 	var fl filters
 	fl.eqAddr("n.router_ip", f.Router)
 	fl.eqAddr("n.peer_ip", f.Peer)
+	fl.eqPeerRD("n.peer_rd", f.PeerRD)
 	fl.eqNonEmpty("n.rib", f.RIB)
 	if f.Protocol != 0 {
 		fl.eq("n.protocol", f.Protocol)
@@ -202,7 +205,9 @@ func (f LSNodeFilter) predicates() (*filters, error) {
 // two columns and the empty one is not a value either can hold.
 type LSPrefixFilter struct {
 	Router, Peer netip.Addr
-	RIB          string
+	// PeerRD narrows Peer to one routing instance; see RIBScope.PeerRD.
+	PeerRD string
+	RIB    string
 
 	Protocol uint8
 	Area     *uint32
@@ -304,6 +309,7 @@ func (f LSPrefixFilter) predicates() (*filters, error) {
 	var fl filters
 	fl.eqAddr("p.router_ip", f.Router)
 	fl.eqAddr("p.peer_ip", f.Peer)
+	fl.eqPeerRD("p.peer_rd", f.PeerRD)
 	fl.eqNonEmpty("p.rib", f.RIB)
 	if f.Protocol != 0 {
 		fl.eq("p.protocol", f.Protocol)
@@ -358,7 +364,9 @@ func (f LSPrefixFilter) predicates() (*filters, error) {
 // question.
 type LSLinkFilter struct {
 	Router, Peer netip.Addr
-	RIB          string
+	// PeerRD narrows Peer to one routing instance; see RIBScope.PeerRD.
+	PeerRD string
+	RIB    string
 
 	Protocol   uint8
 	Area       *uint32
@@ -454,6 +462,7 @@ func (f LSLinkFilter) predicates() (*filters, error) {
 	var fl filters
 	fl.eqAddr("l.router_ip", f.Router)
 	fl.eqAddr("l.peer_ip", f.Peer)
+	fl.eqPeerRD("l.peer_rd", f.PeerRD)
 	fl.eqNonEmpty("l.rib", f.RIB)
 	if f.Protocol != 0 {
 		fl.eq("l.protocol", f.Protocol)

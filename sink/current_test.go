@@ -191,10 +191,11 @@ func TestCurrentTableKeysKeepEveryHistoryIdentityColumn(t *testing.T) {
 			}
 		}
 		history := sortKeyFromSchema(t, table)
-		// The history keys all end in is_withdraw; one that did not parse
-		// that far would check a prefix of the key and pass on less.
-		if history[len(history)-1] != "is_withdraw" {
-			t.Fatalf("%s's ORDER BY parsed as %v, which does not end in is_withdraw", table, history)
+		// is_withdraw closes the original history keys, and nlri_hash is the
+		// only column added after it; one that did not parse that far would
+		// check a prefix of the key and pass on less.
+		if last := history[len(history)-1]; last != "is_withdraw" && last != "nlri_hash" {
+			t.Fatalf("%s's ORDER BY parsed as %v, which ends in neither is_withdraw nor nlri_hash", table, history)
 		}
 		for _, c := range history {
 			if !notIdentity[c] && !current[c] {
@@ -235,7 +236,7 @@ func createTableFromSchema(t *testing.T, table string) string {
 // exercises only route_unicast_current at runtime). peer_current and
 // eor_current are ReplacingMergeTree with no version by design: peer_current
 // keeps every event (its key includes ts_router and stream_seq), and
-// eor_current records only that a marker exists.
+// eor_current keeps every marker (its key includes seq).
 //
 // No current table may be partitioned, because ClickHouse deduplicates only
 // within a partition and one object's rows can span months. No current table
@@ -287,7 +288,7 @@ var currentTables = []string{
 // the statement omits them, so a statement whose text has no PARTITION BY
 // still produces a table partitioned by month, as the history table is. Only
 // the server's own record of the table settles what it is: one partition,
-// no TTL, and a primary key equal to the sort key (the sort key of each is
+// no TTL, and a primary key that opens the sort key (the sort key of each is
 // asserted from the schema text by the tests above).
 func TestCurrentTablesAsCreatedHaveNoPartitionOrTTL(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -305,8 +306,10 @@ func TestCurrentTablesAsCreatedHaveNoPartitionOrTTL(t *testing.T) {
 		if partition != "" && partition != "tuple()" {
 			t.Errorf("%s: partition key %q, want none\n%s", table, partition, engine)
 		}
-		if primary != sorting {
-			t.Errorf("%s: primary key %q differs from sort key %q\n%s", table, primary, sorting, engine)
+		// The sort key grew in version 3, and the primary key of a table that
+		// already exists cannot, so a fresh table keeps the shorter one too.
+		if !strings.HasPrefix(sorting+",", primary+",") {
+			t.Errorf("%s: primary key %q is not the start of sort key %q\n%s", table, primary, sorting, engine)
 		}
 		if strings.Contains(engine, " TTL ") {
 			t.Errorf("%s: has a TTL\n%s", table, engine)

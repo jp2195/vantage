@@ -50,13 +50,15 @@ CREATE DATABASE IF NOT EXISTS vantage;
 -- schema_version exists so the writer can refuse to start against a shape it
 -- does not expect, rather than inserting into the wrong columns quietly.
 --
--- The version is 2. Version 1 is the squashed public baseline: every earlier
+-- The version is 3. Version 1 is the squashed public baseline: every earlier
 -- version step (peer_events' 'view_lost' kind, the column codecs, the peer
 -- session facts) is folded into the CREATE statements below, and the
 -- migrations that carried them were removed with it, since no archive outside
 -- development predates them. Version 2 adds collector_beats, the collector
 -- heartbeat table at the end of this file; migrations/001-collector-beats.sql
--- moves a version 1 database to it.
+-- moves a version 1 database to it. Version 3 adds peer_rd, peer_session and
+-- nlri_hash, which complete the identity of a peer and of a route;
+-- migrations/002-route-identity.sql moves a version 2 database to it.
 --
 -- The codecs are not a guess. Per-column measurement on 10M rows put the cost
 -- at prefix 4.44 B/row, ts_collector 4.44, stream_seq 4.14 and seq 3.91 --
@@ -113,7 +115,7 @@ CREATE TABLE IF NOT EXISTS vantage.schema_version
 ENGINE = MergeTree ORDER BY version;
 
 INSERT INTO vantage.schema_version (version)
-SELECT 2 WHERE (SELECT count() FROM vantage.schema_version) = 0;
+SELECT 3 WHERE (SELECT count() FROM vantage.schema_version) = 0;
 
 CREATE TABLE IF NOT EXISTS vantage.route_unicast
 (
@@ -144,6 +146,21 @@ CREATE TABLE IF NOT EXISTS vantage.route_unicast
     ext_communities   Array(String),
     route_targets     Array(String),
     large_communities Array(String),
+
+    -- What else identifies the peer and its BGP session, on every table with
+    -- a peer_ip. Both sit after the columns they belong with because a
+    -- migration can only append.
+    --
+    -- peer_rd is the BMP Peer Distinguisher as RD text: the VRF or other
+    -- instance this peer belongs to, '' for the global one. Two VRFs can hold
+    -- a peer with one address.
+    --
+    -- peer_session counts the BGP sessions this peer has had inside one BMP
+    -- session, from 1. A route whose peer_session is below its peer's newest
+    -- was sent before the peer went down, and BMP never withdraws those. 0 is
+    -- a collector that did not send it.
+    peer_rd        LowCardinality(String),
+    peer_session   UInt32,
 
     -- idx_prefix: the sort key above leads with router_ip/peer_ip/rib/ts_router/stream_seq,
     -- so a query/ point lookup for one prefix across routers gets no help
@@ -190,6 +207,8 @@ CREATE TABLE IF NOT EXISTS vantage.route_vpn
     ext_communities   Array(String),
     route_targets     Array(String),
     large_communities Array(String),
+    peer_rd        LowCardinality(String),
+    peer_session   UInt32,
 
     -- idx_prefix: same skip index and same reasoning as route_unicast's
     -- above -- a VPN point lookup for one prefix across RDs gets no help
@@ -237,11 +256,17 @@ CREATE TABLE IF NOT EXISTS vantage.route_evpn
     communities       Array(UInt32),
     ext_communities   Array(String),
     route_targets     Array(String),
-    large_communities Array(String)
+    large_communities Array(String),
+    peer_rd        LowCardinality(String),
+    peer_session   UInt32,
+    -- 0 when every part of the NLRI has a column of its own. Otherwise a hash
+    -- of the parts that do not, so that two routes differing only there stay
+    -- two routes: here, the whole value of a route type with no decoder.
+    nlri_hash      UInt64
 )
 ENGINE = ReplacingMergeTree
 PARTITION BY toYYYYMM(ts_collector)
-ORDER BY (router_ip, peer_ip, rib, ts_router, stream_seq, route_type, rd, prefix, mac, ip, ethernet_tag, esi, path_id, is_withdraw)
+ORDER BY (router_ip, peer_ip, rib, ts_router, stream_seq, route_type, rd, prefix, mac, ip, ethernet_tag, esi, path_id, is_withdraw, nlri_hash)
 PRIMARY KEY (router_ip, peer_ip, rib, ts_router, stream_seq)
 TTL toDateTime(ts_collector) + INTERVAL 90 DAY;
 
@@ -285,7 +310,9 @@ CREATE TABLE IF NOT EXISTS vantage.ls_events
     -- not read eor_events' own header below as a claim about this column
     -- -- it is a claim about route_unicast, route_vpn and route_evpn,
     -- which is what it says now.
-    end_of_rib     UInt8
+    end_of_rib     UInt8,
+    peer_rd        LowCardinality(String),
+    peer_session   UInt32
 )
 ENGINE = ReplacingMergeTree
 PARTITION BY toYYYYMM(ts_collector)
@@ -342,11 +369,16 @@ CREATE TABLE IF NOT EXISTS vantage.ls_nodes
     srlb_base      UInt32,
     srlb_size      UInt32,
     sr_algorithms  Array(UInt8),
-    unknown_tlvs   Map(UInt16, String)
+    unknown_tlvs   Map(UInt16, String),
+    peer_rd        LowCardinality(String),
+    peer_session   UInt32,
+    -- As on route_evpn; for link-state, the descriptor TLVs with no column
+    -- (263, Multi-Topology ID, is the common one).
+    nlri_hash      UInt64
 )
 ENGINE = ReplacingMergeTree
 PARTITION BY toYYYYMM(ts_collector)
-ORDER BY (router_ip, peer_ip, rib, ts_router, stream_seq, protocol, identifier, asn, bgpls_id, area, router_id, is_withdraw)
+ORDER BY (router_ip, peer_ip, rib, ts_router, stream_seq, protocol, identifier, asn, bgpls_id, area, router_id, is_withdraw, nlri_hash)
 PRIMARY KEY (router_ip, peer_ip, rib, ts_router, stream_seq)
 TTL toDateTime(ts_collector) + INTERVAL 90 DAY;
 
@@ -393,11 +425,19 @@ CREATE TABLE IF NOT EXISTS vantage.ls_links
     igp_metric        UInt32,
     admin_group       UInt32,
     max_bandwidth     Float32,
-    unknown_tlvs      Map(UInt16, String)
+    unknown_tlvs      Map(UInt16, String),
+    peer_rd        LowCardinality(String),
+    peer_session   UInt32,
+    nlri_hash      UInt64,
+    -- TLV 258 as some routers send it, in the BGP-LS Attribute instead of the
+    -- NLRI. Not part of the link's identity: a withdrawal carries no
+    -- attributes, so it could never name the link it withdraws.
+    attr_link_local_id  UInt32,
+    attr_link_remote_id UInt32
 )
 ENGINE = ReplacingMergeTree
 PARTITION BY toYYYYMM(ts_collector)
-ORDER BY (router_ip, peer_ip, rib, ts_router, stream_seq, protocol, identifier, local_asn, local_bgpls_id, local_area, local_router_id, remote_asn, remote_bgpls_id, remote_area, remote_router_id, local_ifaddr, remote_ifaddr, link_local_id, link_remote_id, is_withdraw)
+ORDER BY (router_ip, peer_ip, rib, ts_router, stream_seq, protocol, identifier, local_asn, local_bgpls_id, local_area, local_router_id, remote_asn, remote_bgpls_id, remote_area, remote_router_id, local_ifaddr, remote_ifaddr, link_local_id, link_remote_id, is_withdraw, nlri_hash)
 PRIMARY KEY (router_ip, peer_ip, rib, ts_router, stream_seq)
 TTL toDateTime(ts_collector) + INTERVAL 90 DAY;
 
@@ -442,11 +482,14 @@ CREATE TABLE IF NOT EXISTS vantage.ls_prefixes
     prefix_metric  UInt32,
     prefix_attr_flags UInt8,
     ospf_route_type   UInt8,
-    unknown_tlvs   Map(UInt16, String)
+    unknown_tlvs   Map(UInt16, String),
+    peer_rd        LowCardinality(String),
+    peer_session   UInt32,
+    nlri_hash      UInt64
 )
 ENGINE = ReplacingMergeTree
 PARTITION BY toYYYYMM(ts_collector)
-ORDER BY (router_ip, peer_ip, rib, ts_router, stream_seq, protocol, identifier, asn, bgpls_id, area, router_id, prefix, prefix_len, is_withdraw)
+ORDER BY (router_ip, peer_ip, rib, ts_router, stream_seq, protocol, identifier, asn, bgpls_id, area, router_id, prefix, prefix_len, is_withdraw, nlri_hash)
 PRIMARY KEY (router_ip, peer_ip, rib, ts_router, stream_seq)
 TTL toDateTime(ts_collector) + INTERVAL 90 DAY;
 
@@ -502,7 +545,9 @@ CREATE TABLE IF NOT EXISTS vantage.peer_events
     -- and version string a router states about itself. router_sysname above
     -- is the type-2 sysName; the two are different TLVs and this archive
     -- stored only the second.
-    sys_descr        String DEFAULT ''
+    sys_descr        String DEFAULT '',
+    peer_rd        LowCardinality(String),
+    peer_session   UInt32
 )
 ENGINE = ReplacingMergeTree
 PARTITION BY toYYYYMM(ts_collector)
@@ -574,7 +619,9 @@ CREATE TABLE IF NOT EXISTS vantage.eor_events
     ts_collector   DateTime64(6) CODEC(DoubleDelta, ZSTD(1)),
     parse_flags    Array(LowCardinality(String)),
     stream_seq     UInt64 CODEC(DoubleDelta, ZSTD(1)),
-    family         LowCardinality(String)
+    family         LowCardinality(String),
+    peer_rd        LowCardinality(String),
+    peer_session   UInt32
 )
 ENGINE = MergeTree
 PARTITION BY toYYYYMM(ts_collector)
@@ -597,7 +644,9 @@ CREATE TABLE IF NOT EXISTS vantage.stats_events
     parse_flags    Array(LowCardinality(String)),
     stream_seq     UInt64 CODEC(DoubleDelta, ZSTD(1)),
 
-    counters       Map(UInt32, UInt64)
+    counters       Map(UInt32, UInt64),
+    peer_rd        LowCardinality(String),
+    peer_session   UInt32
 )
 ENGINE = ReplacingMergeTree
 PARTITION BY toYYYYMM(ts_collector)
@@ -654,16 +703,25 @@ CREATE TABLE IF NOT EXISTS vantage.eor_current
     peer_ip        IPv6,
     rib            Enum8('in_pre' = 0, 'in_post' = 1, 'out_pre' = 2, 'out_post' = 3, 'loc_rib' = 4),
     session_id     UInt64,
-    family         LowCardinality(String)
+    family         LowCardinality(String),
+    peer_rd        LowCardinality(String),
+    peer_session   UInt32,
+    -- The marker's own seq: a route the same view sent after the session's
+    -- first marker is a change, not part of the table dump. Later markers
+    -- (a route refresh sends one) are kept beside it, so seq is in the key.
+    -- 0 on a row stored before version 3.
+    seq            UInt64
 )
 ENGINE = ReplacingMergeTree
-ORDER BY (collector_id, router_ip, session_id, peer_ip, rib, family);
+ORDER BY (collector_id, router_ip, session_id, peer_ip, rib, family, peer_rd, peer_session, seq)
+PRIMARY KEY (collector_id, router_ip, session_id, peer_ip, rib, family);
 
 CREATE MATERIALIZED VIEW IF NOT EXISTS vantage.eor_current_mv TO vantage.eor_current
-AS SELECT collector_id, router_ip, peer_ip, rib, session_id, family FROM vantage.eor_events;
+AS SELECT collector_id, router_ip, peer_ip, rib, session_id, family, peer_rd, peer_session, seq
+FROM vantage.eor_events;
 
 CREATE MATERIALIZED VIEW IF NOT EXISTS vantage.eor_current_ls_mv TO vantage.eor_current
-AS SELECT collector_id, router_ip, peer_ip, rib, session_id, 'ls' AS family
+AS SELECT collector_id, router_ip, peer_ip, rib, session_id, 'ls' AS family, peer_rd, peer_session, seq
 FROM vantage.ls_events WHERE end_of_rib = 1;
 
 -- One row per route per session, the newest by seq (monotonic within a
@@ -675,7 +733,7 @@ FROM vantage.ls_events WHERE end_of_rib = 1;
 CREATE TABLE IF NOT EXISTS vantage.route_unicast_current AS vantage.route_unicast
 ENGINE = ReplacingMergeTree(seq)
 PARTITION BY tuple()
-ORDER BY (collector_id, router_ip, session_id, peer_ip, rib, family, prefix, path_id)
+ORDER BY (collector_id, router_ip, session_id, peer_ip, rib, family, prefix, path_id, peer_rd)
 PRIMARY KEY (collector_id, router_ip, session_id, peer_ip, rib, family, prefix, path_id);
 
 CREATE MATERIALIZED VIEW IF NOT EXISTS vantage.route_unicast_current_mv TO vantage.route_unicast_current
@@ -684,7 +742,7 @@ AS SELECT * FROM vantage.route_unicast;
 CREATE TABLE IF NOT EXISTS vantage.route_vpn_current AS vantage.route_vpn
 ENGINE = ReplacingMergeTree(seq)
 PARTITION BY tuple()
-ORDER BY (collector_id, router_ip, session_id, peer_ip, rib, family, rd, prefix, path_id)
+ORDER BY (collector_id, router_ip, session_id, peer_ip, rib, family, rd, prefix, path_id, peer_rd)
 PRIMARY KEY (collector_id, router_ip, session_id, peer_ip, rib, family, rd, prefix, path_id);
 
 CREATE MATERIALIZED VIEW IF NOT EXISTS vantage.route_vpn_current_mv TO vantage.route_vpn_current
@@ -693,7 +751,7 @@ AS SELECT * FROM vantage.route_vpn;
 CREATE TABLE IF NOT EXISTS vantage.route_evpn_current AS vantage.route_evpn
 ENGINE = ReplacingMergeTree(seq)
 PARTITION BY tuple()
-ORDER BY (collector_id, router_ip, session_id, peer_ip, rib, route_type, rd, prefix, mac, ip, ethernet_tag, esi, path_id)
+ORDER BY (collector_id, router_ip, session_id, peer_ip, rib, route_type, rd, prefix, mac, ip, ethernet_tag, esi, path_id, peer_rd, nlri_hash)
 PRIMARY KEY (collector_id, router_ip, session_id, peer_ip, rib, route_type, rd, prefix, mac, ip, ethernet_tag, esi, path_id);
 
 CREATE MATERIALIZED VIEW IF NOT EXISTS vantage.route_evpn_current_mv TO vantage.route_evpn_current
@@ -705,7 +763,7 @@ AS SELECT * FROM vantage.route_evpn;
 CREATE TABLE IF NOT EXISTS vantage.ls_nodes_current AS vantage.ls_nodes
 ENGINE = ReplacingMergeTree(seq)
 PARTITION BY tuple()
-ORDER BY (collector_id, router_ip, session_id, peer_ip, rib, protocol, identifier, asn, bgpls_id, area, router_id)
+ORDER BY (collector_id, router_ip, session_id, peer_ip, rib, protocol, identifier, asn, bgpls_id, area, router_id, peer_rd, nlri_hash)
 PRIMARY KEY (collector_id, router_ip, session_id, peer_ip, rib, protocol, identifier, asn, bgpls_id, area, router_id);
 
 CREATE MATERIALIZED VIEW IF NOT EXISTS vantage.ls_nodes_current_mv TO vantage.ls_nodes_current
@@ -714,7 +772,7 @@ AS SELECT * FROM vantage.ls_nodes;
 CREATE TABLE IF NOT EXISTS vantage.ls_links_current AS vantage.ls_links
 ENGINE = ReplacingMergeTree(seq)
 PARTITION BY tuple()
-ORDER BY (collector_id, router_ip, session_id, peer_ip, rib, protocol, identifier, local_asn, local_bgpls_id, local_area, local_router_id, remote_asn, remote_bgpls_id, remote_area, remote_router_id, local_ifaddr, remote_ifaddr, link_local_id, link_remote_id)
+ORDER BY (collector_id, router_ip, session_id, peer_ip, rib, protocol, identifier, local_asn, local_bgpls_id, local_area, local_router_id, remote_asn, remote_bgpls_id, remote_area, remote_router_id, local_ifaddr, remote_ifaddr, link_local_id, link_remote_id, peer_rd, nlri_hash)
 PRIMARY KEY (collector_id, router_ip, session_id, peer_ip, rib, protocol, identifier, local_asn, local_bgpls_id, local_area, local_router_id, remote_asn, remote_bgpls_id, remote_area, remote_router_id, local_ifaddr, remote_ifaddr, link_local_id, link_remote_id);
 
 CREATE MATERIALIZED VIEW IF NOT EXISTS vantage.ls_links_current_mv TO vantage.ls_links_current
@@ -723,7 +781,7 @@ AS SELECT * FROM vantage.ls_links;
 CREATE TABLE IF NOT EXISTS vantage.ls_prefixes_current AS vantage.ls_prefixes
 ENGINE = ReplacingMergeTree(seq)
 PARTITION BY tuple()
-ORDER BY (collector_id, router_ip, session_id, peer_ip, rib, protocol, identifier, asn, bgpls_id, area, router_id, prefix, prefix_len)
+ORDER BY (collector_id, router_ip, session_id, peer_ip, rib, protocol, identifier, asn, bgpls_id, area, router_id, prefix, prefix_len, peer_rd, nlri_hash)
 PRIMARY KEY (collector_id, router_ip, session_id, peer_ip, rib, protocol, identifier, asn, bgpls_id, area, router_id, prefix, prefix_len);
 
 CREATE MATERIALIZED VIEW IF NOT EXISTS vantage.ls_prefixes_current_mv TO vantage.ls_prefixes_current

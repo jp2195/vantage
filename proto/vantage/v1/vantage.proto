@@ -242,6 +242,10 @@ message LsLink {
   // Link NLRI TLVs (including local/remote node descriptor sub-TLVs) rather
   // than the shared BGP-LS Attribute's.
   map<uint32, bytes> unknown_tlvs = 15;
+  // TLV 258 as carried in the BGP-LS Attribute, where IOS-XR puts it.
+  // link_local_id and link_remote_id above are the NLRI's own.
+  uint32 attr_link_local_id = 16;
+  uint32 attr_link_remote_id = 17;
 }
 
 // LsPrefix is a Topology Prefix NLRI (RFC 9552 5.2.3) with its prefix
@@ -407,4 +411,10 @@ message Envelope {
     RawEvent raw = 14;
     CollectorBeat beat = 15;
   }
+  // Which of the peer's BGP sessions this is about, counted from 1 within
+  // this BMP session. It goes up when the peer goes down, so a route with a
+  // lower number than its peer's latest was sent before that and is gone:
+  // BMP sends no withdrawals for it. The same for every RIB view of a peer.
+  // 0 when the event is not about a peer.
+  uint32 peer_session = 16;
 }

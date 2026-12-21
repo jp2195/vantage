@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jp2195/vantage/chtest"
 )
 
 // updateParity rewrites the parity snapshots instead of comparing against
@@ -173,7 +175,7 @@ func (w *parityWriter) stats(f statsEventFixture) {
 // insertLSDumpStateFixture's positional appends.
 func (w *parityWriter) append(table string, row ...any) {
 	w.t.Helper()
-	b, err := w.q.conn.PrepareBatch(w.ctx, "INSERT INTO "+w.q.db+"."+table)
+	b, err := chtest.PrepareFixture(w.ctx, w.q.conn, w.q.db, table)
 	if err != nil {
 		w.t.Fatalf("prepare %s: %v", table, err)
 	}
@@ -997,46 +999,46 @@ func parityCases(q *Q) []parityCase {
 		// boundary. rib "" walks every rib of the peer.
 		{"rib_unicast_r1_p1", func(ctx context.Context) (any, error) {
 			return walkParity(ctx, nil, func(ctx context.Context, c *RIBCursor) ([]Route, *RIBCursor, error) {
-				return q.RIBPageUnicast(ctx, r1, p1, "", c, 2)
+				return q.RIBPageUnicast(ctx, RIBScope{Router: r1, Peer: p1}, c, 2)
 			})
 		}},
 		{"rib_unicast_r1_p2", func(ctx context.Context) (any, error) {
 			return walkParity(ctx, nil, func(ctx context.Context, c *RIBCursor) ([]Route, *RIBCursor, error) {
-				return q.RIBPageUnicast(ctx, r1, p2, "", c, 2)
+				return q.RIBPageUnicast(ctx, RIBScope{Router: r1, Peer: p2}, c, 2)
 			})
 		}},
 		{"rib_unicast_r1_p3", func(ctx context.Context) (any, error) {
 			return walkParity(ctx, nil, func(ctx context.Context, c *RIBCursor) ([]Route, *RIBCursor, error) {
-				return q.RIBPageUnicast(ctx, r1, p3, "", c, 2)
+				return q.RIBPageUnicast(ctx, RIBScope{Router: r1, Peer: p3}, c, 2)
 			})
 		}},
 		// A dual-homed router's walk is started per collector.
 		{"rib_unicast_r2_c1_p4", func(ctx context.Context) (any, error) {
-			start, err := q.RIBStart(ctx, r2, p4, "", parityC1)
+			start, err := q.RIBStart(ctx, RIBScope{Router: r2, Peer: p4}, parityC1)
 			if err != nil {
 				return nil, err
 			}
 			return walkParity(ctx, start, func(ctx context.Context, c *RIBCursor) ([]Route, *RIBCursor, error) {
-				return q.RIBPageUnicast(ctx, r2, p4, "", c, 2)
+				return q.RIBPageUnicast(ctx, RIBScope{Router: r2, Peer: p4}, c, 2)
 			})
 		}},
 		{"rib_unicast_r2_c2_p4", func(ctx context.Context) (any, error) {
-			start, err := q.RIBStart(ctx, r2, p4, "", parityC2)
+			start, err := q.RIBStart(ctx, RIBScope{Router: r2, Peer: p4}, parityC2)
 			if err != nil {
 				return nil, err
 			}
 			return walkParity(ctx, start, func(ctx context.Context, c *RIBCursor) ([]Route, *RIBCursor, error) {
-				return q.RIBPageUnicast(ctx, r2, p4, "", c, 2)
+				return q.RIBPageUnicast(ctx, RIBScope{Router: r2, Peer: p4}, c, 2)
 			})
 		}},
 		{"rib_vpn_r1_p1", func(ctx context.Context) (any, error) {
 			return walkParity(ctx, nil, func(ctx context.Context, c *RIBCursor) ([]VPNRoute, *RIBCursor, error) {
-				return q.RIBPageVPN(ctx, r1, p1, "", c, 2)
+				return q.RIBPageVPN(ctx, RIBScope{Router: r1, Peer: p1}, c, 2)
 			})
 		}},
 		{"rib_evpn_r1_p1", func(ctx context.Context) (any, error) {
 			return walkParity(ctx, nil, func(ctx context.Context, c *RIBCursor) ([]EVPNRoute, *RIBCursor, error) {
-				return q.RIBPageEVPN(ctx, r1, p1, "", c, 2)
+				return q.RIBPageEVPN(ctx, RIBScope{Router: r1, Peer: p1}, c, 2)
 			})
 		}},
 
@@ -1045,10 +1047,10 @@ func parityCases(q *Q) []parityCase {
 		// nothing to pin to, and a cursor pinned to a superseded session is
 		// refused rather than walked.
 		{"rib_unicast_r2_unpinned_refusal", func(ctx context.Context) (any, error) {
-			return parityRefusal(q.RIBPageUnicast(ctx, r2, p4, "", nil, 2))
+			return parityRefusal(q.RIBPageUnicast(ctx, RIBScope{Router: r2, Peer: p4}, nil, 2))
 		}},
 		{"rib_unicast_r1_superseded_refusal", func(ctx context.Context) (any, error) {
-			return parityRefusal(q.RIBPageUnicast(ctx, r1, p1, "", &RIBCursor{
+			return parityRefusal(q.RIBPageUnicast(ctx, RIBScope{Router: r1, Peer: p1}, &RIBCursor{
 				Collector: parityC1, SessionID: paritySessR1Old, Router: r1, Peer: p1,
 			}, 2))
 		}},

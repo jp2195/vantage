@@ -144,9 +144,16 @@ export type RouterSessionCount = {
     view_lost: number;
 };
 
+/**
+ * The routing instance the peer is in: the BMP Peer Distinguisher, written like a route distinguisher ("65000:10"), or "" for the global instance. With router_ip and peer_ip it says which peer this is; peer_ip alone does not where a router reuses an address across VRFs.
+ *
+ */
+export type PeerRd = string;
+
 export type PeerLocRib = {
     router_ip: string;
     peer_ip: string;
+    peer_rd: PeerRd;
     /**
      * The router's own newest claim for this peer's Loc-RIB route count (BMP Stats Report counter 8, RFC 7854 sec 4.8). 0 when has_stat is false -- see has_stat before reading this as a real zero.
      *
@@ -176,6 +183,7 @@ export type PeerChurn = {
      */
     router_sysname: string;
     peer_ip: string;
+    peer_rd: PeerRd;
     /**
      * The peer's AS as of its latest row in the window, resolved the same way and for the same reason as router_sysname.
      *
@@ -452,6 +460,7 @@ export type Router = {
 export type Peer = {
     router_ip: string;
     peer_ip: string;
+    peer_rd: PeerRd;
     collector: string;
     rib: 'in_pre' | 'in_post' | 'out_pre' | 'out_post' | 'loc_rib';
     asn: number;
@@ -577,6 +586,7 @@ export type RouteCommon = {
     router_sysname: string;
     router_ip: string;
     peer_ip: string;
+    peer_rd: PeerRd;
     collector: string;
     rib: 'in_pre' | 'in_post' | 'out_pre' | 'out_post' | 'loc_rib';
     path_id: number;
@@ -654,11 +664,16 @@ export type EvpnRoute = RouteCommon & {
      */
     mac: string;
     /**
-     * "" when absent.
+     * A type-2 route's host address, or the originating router's address on types 3 and 4. "" when absent.
+     *
      */
     ip: string;
     gateway_ip: string;
     ethernet_tag: number;
+    /**
+     * The Ethernet Segment Identifier in hex. It identifies the route on types 1 and 4 only; on types 2 and 5 it is an attribute, and a host that moves to another segment is still one route.
+     *
+     */
     esi: string;
     /**
      * The label stack as received (type 2 may carry two). An empty array means no labels -- there is no null-vs-0 ambiguity for a stack.
@@ -683,6 +698,7 @@ export type HistoryEvent = {
     seq: string;
     router_ip: string;
     peer_ip: string;
+    peer_rd: PeerRd;
     collector: string;
     rib: 'in_pre' | 'in_post' | 'out_pre' | 'out_post' | 'loc_rib';
     family: string;
@@ -722,6 +738,7 @@ export type PeerEvent = {
     router_ip: string;
     router_sysname: string;
     peer_ip: string;
+    peer_rd: PeerRd;
     peer_asn: number;
     collector: string;
     rib: 'in_pre' | 'in_post' | 'out_pre' | 'out_post' | 'loc_rib';
@@ -749,6 +766,7 @@ export type LsCommon = {
     router_sysname: string;
     router_ip: string;
     peer_ip: string;
+    peer_rd: PeerRd;
     collector: string;
     rib: 'in_pre' | 'in_post' | 'out_pre' | 'out_post' | 'loc_rib';
     protocol: number;
@@ -808,7 +826,7 @@ export type LsEndpoint = {
      */
     ifaddr: string;
     /**
-     * This end's link identifier (RFC 5307's Link Local/Remote Identifiers). ONE VALUE, SPELLED THREE WAYS on the way here, recorded so a reader who greps for one spelling finds the others: the BMP write path calls it link_local_id / link_remote_id (the protobuf, sink/rows_types.go's LinkLocalID / LinkRemoteID, and ls_links' own columns in deploy/clickhouse/schema.sql); the read path collapses the pair into query.LSEndpoint.InterfaceID, because the local and remote halves are one Go type; and this contract spells that interface_id. The local/remote distinction is not lost -- it is carried by which field of LSLink this object sits in. This name is the frozen one: the others are free to be renamed, this is not.
+     * This end's link identifier (RFC 5307's Link Local/Remote Identifiers). ONE VALUE, SPELLED THREE WAYS on the way here, recorded so a reader who greps for one spelling finds the others: the BMP write path calls it link_local_id / link_remote_id (the protobuf, sink/rows_types.go's LinkLocalID / LinkRemoteID, and ls_links' own columns in deploy/clickhouse/schema.sql); the read path collapses the pair into query.LSEndpoint.InterfaceID, because the local and remote halves are one Go type; and this contract spells that interface_id. The local/remote distinction is not lost -- it is carried by which field of LSLink this object sits in. This name is the frozen one: the others are free to be renamed, this is not. Some routers send it in the BGP-LS Attribute instead of the NLRI; it is reported here either way.
      *
      */
     interface_id: number;
@@ -828,6 +846,7 @@ export type LsLink = {
     router_sysname: string;
     router_ip: string;
     peer_ip: string;
+    peer_rd: PeerRd;
     collector: string;
     rib: 'in_pre' | 'in_post' | 'out_pre' | 'out_post' | 'loc_rib';
     protocol: number;
@@ -930,6 +949,12 @@ export type RouterRequired = string;
  * Peer IP, plain form.
  */
 export type Peer2 = string;
+
+/**
+ * The routing instance the peer is in: the BMP Peer Distinguisher, written like a route distinguisher. A router can have peers with one address in several VRFs, and only this tells them apart. Leave it out for every instance; "0:0" asks for the global instance, whose `peer_rd` in an answer is "". On /v1/events it needs router= and peer= beside it.
+ *
+ */
+export type PeerRd2 = string;
 
 /**
  * Narrow the answer to one collector's view.
@@ -1181,6 +1206,11 @@ export type FindRoutesData = {
          */
         peer?: string;
         /**
+         * The routing instance the peer is in: the BMP Peer Distinguisher, written like a route distinguisher. A router can have peers with one address in several VRFs, and only this tells them apart. Leave it out for every instance; "0:0" asks for the global instance, whose `peer_rd` in an answer is "". On /v1/events it needs router= and peer= beside it.
+         *
+         */
+        peer_rd?: string;
+        /**
          * BMP RIB view. All five values are legal; the archive currently carries in_pre, in_post, and loc_rib only.
          *
          */
@@ -1253,6 +1283,11 @@ export type FindUnicastRoutesData = {
          * Peer IP, plain form.
          */
         peer?: string;
+        /**
+         * The routing instance the peer is in: the BMP Peer Distinguisher, written like a route distinguisher. A router can have peers with one address in several VRFs, and only this tells them apart. Leave it out for every instance; "0:0" asks for the global instance, whose `peer_rd` in an answer is "". On /v1/events it needs router= and peer= beside it.
+         *
+         */
+        peer_rd?: string;
         /**
          * BMP RIB view. All five values are legal; the archive currently carries in_pre, in_post, and loc_rib only.
          *
@@ -1328,6 +1363,11 @@ export type FindVpnRoutesData = {
          */
         peer?: string;
         /**
+         * The routing instance the peer is in: the BMP Peer Distinguisher, written like a route distinguisher. A router can have peers with one address in several VRFs, and only this tells them apart. Leave it out for every instance; "0:0" asks for the global instance, whose `peer_rd` in an answer is "". On /v1/events it needs router= and peer= beside it.
+         *
+         */
+        peer_rd?: string;
+        /**
          * BMP RIB view. All five values are legal; the archive currently carries in_pre, in_post, and loc_rib only.
          *
          */
@@ -1401,6 +1441,11 @@ export type FindEvpnRoutesData = {
          */
         peer?: string;
         /**
+         * The routing instance the peer is in: the BMP Peer Distinguisher, written like a route distinguisher. A router can have peers with one address in several VRFs, and only this tells them apart. Leave it out for every instance; "0:0" asks for the global instance, whose `peer_rd` in an answer is "". On /v1/events it needs router= and peer= beside it.
+         *
+         */
+        peer_rd?: string;
+        /**
          * BMP RIB view. All five values are legal; the archive currently carries in_pre, in_post, and loc_rib only.
          *
          */
@@ -1469,6 +1514,11 @@ export type RouteHistoryData = {
          */
         peer?: string;
         /**
+         * The routing instance the peer is in: the BMP Peer Distinguisher, written like a route distinguisher. A router can have peers with one address in several VRFs, and only this tells them apart. Leave it out for every instance; "0:0" asks for the global instance, whose `peer_rd` in an answer is "". On /v1/events it needs router= and peer= beside it.
+         *
+         */
+        peer_rd?: string;
+        /**
          * BMP RIB view. All five values are legal; the archive currently carries in_pre, in_post, and loc_rib only.
          *
          */
@@ -1527,6 +1577,11 @@ export type FindTopologyData = {
          * Peer IP, plain form.
          */
         peer?: string;
+        /**
+         * The routing instance the peer is in: the BMP Peer Distinguisher, written like a route distinguisher. A router can have peers with one address in several VRFs, and only this tells them apart. Leave it out for every instance; "0:0" asks for the global instance, whose `peer_rd` in an answer is "". On /v1/events it needs router= and peer= beside it.
+         *
+         */
+        peer_rd?: string;
         /**
          * BMP RIB view. All five values are legal; the archive currently carries in_pre, in_post, and loc_rib only.
          *
@@ -1598,6 +1653,11 @@ export type FindPeerEventsData = {
          */
         peer?: string;
         /**
+         * The routing instance the peer is in: the BMP Peer Distinguisher, written like a route distinguisher. A router can have peers with one address in several VRFs, and only this tells them apart. Leave it out for every instance; "0:0" asks for the global instance, whose `peer_rd` in an answer is "". On /v1/events it needs router= and peer= beside it.
+         *
+         */
+        peer_rd?: string;
+        /**
          * BMP RIB view. All five values are legal; the archive currently carries in_pre, in_post, and loc_rib only.
          *
          */
@@ -1658,6 +1718,11 @@ export type RibUnicastData = {
         router: string;
         peer: string;
         /**
+         * The routing instance the peer is in: the BMP Peer Distinguisher, written like a route distinguisher. A router can have peers with one address in several VRFs, and only this tells them apart. Leave it out for every instance; "0:0" asks for the global instance, whose `peer_rd` in an answer is "". On /v1/events it needs router= and peer= beside it.
+         *
+         */
+        peer_rd?: string;
+        /**
          * BMP RIB view. All five values are legal; the archive currently carries in_pre, in_post, and loc_rib only.
          *
          */
@@ -1701,7 +1766,7 @@ export type RibUnicastError = RibUnicastErrors[keyof RibUnicastErrors];
 
 export type RibUnicastResponses = {
     /**
-     * One page, keyset-ordered by (rib, prefix, path_id). rib is part of the page key, not merely a filter: the same (prefix, path_id) legitimately appears under in_pre, in_post and loc_rib for one peer -- verified in the live archive -- so a key without it would silently drop routes at page boundaries. Including it also matches the table's own sort order, which leads with (router_ip, peer_ip, rib). The walk is pinned to the session observed at page 1; the page set is a smear over a live table, not a snapshot -- meta.warnings says so on every page.
+     * One page, keyset-ordered by (rib, peer_rd, prefix, path_id). rib is part of the page key, not merely a filter: the same (prefix, path_id) legitimately appears under in_pre, in_post and loc_rib for one peer -- verified in the live archive -- so a key without it would silently drop routes at page boundaries. Including it also matches the table's own sort order, which leads with (router_ip, peer_ip, rib). The walk is pinned to the session observed at page 1; the page set is a smear over a live table, not a snapshot -- meta.warnings says so on every page.
      *
      */
     200: {
@@ -1718,6 +1783,11 @@ export type RibVpnData = {
     query: {
         router: string;
         peer: string;
+        /**
+         * The routing instance the peer is in: the BMP Peer Distinguisher, written like a route distinguisher. A router can have peers with one address in several VRFs, and only this tells them apart. Leave it out for every instance; "0:0" asks for the global instance, whose `peer_rd` in an answer is "". On /v1/events it needs router= and peer= beside it.
+         *
+         */
+        peer_rd?: string;
         /**
          * BMP RIB view. All five values are legal; the archive currently carries in_pre, in_post, and loc_rib only.
          *
@@ -1780,6 +1850,11 @@ export type RibEvpnData = {
         router: string;
         peer: string;
         /**
+         * The routing instance the peer is in: the BMP Peer Distinguisher, written like a route distinguisher. A router can have peers with one address in several VRFs, and only this tells them apart. Leave it out for every instance; "0:0" asks for the global instance, whose `peer_rd` in an answer is "". On /v1/events it needs router= and peer= beside it.
+         *
+         */
+        peer_rd?: string;
+        /**
          * BMP RIB view. All five values are legal; the archive currently carries in_pre, in_post, and loc_rib only.
          *
          */
@@ -1823,7 +1898,7 @@ export type RibEvpnError = RibEvpnErrors[keyof RibEvpnErrors];
 
 export type RibEvpnResponses = {
     /**
-     * One page, keyset-ordered by rib plus the full EVPN NLRI tuple (route_type, rd, prefix, mac, ip, ethernet_tag, esi, path_id). See /v1/rib/unicast on why rib is part of the key.
+     * One page, keyset-ordered by rib plus the full EVPN NLRI tuple (peer_rd, route_type, rd, prefix, mac, ip, ethernet_tag, esi, path_id). The ESI counts only for types 1 and 4, as in RFC 7432. See /v1/rib/unicast on why rib is part of the key.
      *
      */
     200: {
@@ -1846,6 +1921,11 @@ export type FindLsNodesData = {
          * Peer IP, plain form.
          */
         peer?: string;
+        /**
+         * The routing instance the peer is in: the BMP Peer Distinguisher, written like a route distinguisher. A router can have peers with one address in several VRFs, and only this tells them apart. Leave it out for every instance; "0:0" asks for the global instance, whose `peer_rd` in an answer is "". On /v1/events it needs router= and peer= beside it.
+         *
+         */
+        peer_rd?: string;
         /**
          * BMP RIB view. All five values are legal; the archive currently carries in_pre, in_post, and loc_rib only.
          *
@@ -1930,6 +2010,11 @@ export type FindLsLinksData = {
          * Peer IP, plain form.
          */
         peer?: string;
+        /**
+         * The routing instance the peer is in: the BMP Peer Distinguisher, written like a route distinguisher. A router can have peers with one address in several VRFs, and only this tells them apart. Leave it out for every instance; "0:0" asks for the global instance, whose `peer_rd` in an answer is "". On /v1/events it needs router= and peer= beside it.
+         *
+         */
+        peer_rd?: string;
         /**
          * BMP RIB view. All five values are legal; the archive currently carries in_pre, in_post, and loc_rib only.
          *
@@ -2017,6 +2102,11 @@ export type FindLsPrefixesData = {
          * Peer IP, plain form.
          */
         peer?: string;
+        /**
+         * The routing instance the peer is in: the BMP Peer Distinguisher, written like a route distinguisher. A router can have peers with one address in several VRFs, and only this tells them apart. Leave it out for every instance; "0:0" asks for the global instance, whose `peer_rd` in an answer is "". On /v1/events it needs router= and peer= beside it.
+         *
+         */
+        peer_rd?: string;
         /**
          * BMP RIB view. All five values are legal; the archive currently carries in_pre, in_post, and loc_rib only.
          *
@@ -2318,6 +2408,11 @@ export type CollectionChurnData = {
          */
         peer?: string;
         /**
+         * The routing instance the peer is in: the BMP Peer Distinguisher, written like a route distinguisher. A router can have peers with one address in several VRFs, and only this tells them apart. Leave it out for every instance; "0:0" asks for the global instance, whose `peer_rd` in an answer is "". On /v1/events it needs router= and peer= beside it.
+         *
+         */
+        peer_rd?: string;
+        /**
          * Narrow the answer to one collector's view.
          * Omitting this does NOT sum the collectors. Churn describes the PEER, so a count that grew because a second collector was watching would be a collection artifact reported as a fact about the network -- and it grew unevenly, so "busiest first" ranked by observer count. The unscoped answer is instead the BEST SINGLE VANTAGE POINT: the collector that saw the most, reported whole, which can never inflate and is identical to a single-collector deployment's answer.
          * There is no deduplicated union on offer, because two collectors observing one UPDATE agree on no identity that survives a broken router clock. Name a collector here when you want one vantage point specifically -- including a lagging one, which the default hides behind the collector that saw more.
@@ -2386,6 +2481,11 @@ export type CollectionChurnPeersData = {
          */
         peer?: string;
         /**
+         * The routing instance the peer is in: the BMP Peer Distinguisher, written like a route distinguisher. A router can have peers with one address in several VRFs, and only this tells them apart. Leave it out for every instance; "0:0" asks for the global instance, whose `peer_rd` in an answer is "". On /v1/events it needs router= and peer= beside it.
+         *
+         */
+        peer_rd?: string;
+        /**
          * Narrow the answer to one collector's view.
          * Omitting this does NOT sum the collectors. Churn describes the PEER, so a count that grew because a second collector was watching would be a collection artifact reported as a fact about the network -- and it grew unevenly, so "busiest first" ranked by observer count. The unscoped answer is instead the BEST SINGLE VANTAGE POINT: the collector that saw the most, reported whole, which can never inflate and is identical to a single-collector deployment's answer.
          * There is no deduplicated union on offer, because two collectors observing one UPDATE agree on no identity that survives a broken router clock. Name a collector here when you want one vantage point specifically -- including a lagging one, which the default hides behind the collector that saw more.
@@ -2446,6 +2546,11 @@ export type CollectionChurnPrefixesData = {
          * Peer IP, plain form.
          */
         peer?: string;
+        /**
+         * The routing instance the peer is in: the BMP Peer Distinguisher, written like a route distinguisher. A router can have peers with one address in several VRFs, and only this tells them apart. Leave it out for every instance; "0:0" asks for the global instance, whose `peer_rd` in an answer is "". On /v1/events it needs router= and peer= beside it.
+         *
+         */
+        peer_rd?: string;
         /**
          * Narrow the answer to one collector's view.
          * Omitting this does NOT sum the collectors. Churn describes the PEER, so a count that grew because a second collector was watching would be a collection artifact reported as a fact about the network -- and it grew unevenly, so "busiest first" ranked by observer count. The unscoped answer is instead the BEST SINGLE VANTAGE POINT: the collector that saw the most, reported whole, which can never inflate and is identical to a single-collector deployment's answer.

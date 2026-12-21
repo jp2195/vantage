@@ -2,6 +2,7 @@
   {
     "RouterIP": "10.250.1.1",
     "PeerIP": "10.250.2.3",
+    "PeerRD": "",
     "Collector": "parity-c1",
     "RIB": "loc_rib",
     "ASN": 65103,

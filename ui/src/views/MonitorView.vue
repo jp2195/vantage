@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { peerId, peerLabel, type PeerKey } from '@/lib/peerId'
 import Clock from '@/components/Clock.vue'
 import { computed, ref } from 'vue'
 import DataTable, { type Column } from '@/components/DataTable.vue'
@@ -143,7 +144,7 @@ const attention = computed(() =>
 const peersByPair = computed(() => {
   const by = new Map<string, Peer[]>()
   for (const p of (joinPeers.data.value?.data ?? []) as Peer[]) {
-    const key = `${p.router_ip}|${p.peer_ip}`
+    const key = `${p.router_ip}|${peerId(p)}`
     const group = by.get(key)
     if (group) group.push(p)
     else by.set(key, [p])
@@ -183,7 +184,7 @@ type RankedPeer = PeerChurn & {
  */
 const churnPeerRows = computed<RankedPeer[]>(() =>
   ((churnPeers.data.value?.data ?? []) as PeerChurn[]).map((row) => {
-    const group = peersByPair.value.get(`${row.router_ip}|${row.peer_ip}`)
+    const group = peersByPair.value.get(`${row.router_ip}|${peerId(row)}`)
     const one = group?.length === 1 ? group[0] : undefined
     return {
       ...row,
@@ -432,8 +433,8 @@ function peersOf(row: { router_ip: string }) {
 }
 
 /** Where a peer row's second destination goes -- SessionHistoryView seeds its scope picker off these two. */
-function historyOf(row: { router_ip: string; peer_ip: string }) {
-  return { path: '/session-history', query: { router: row.router_ip, peer: row.peer_ip } }
+function historyOf(row: { router_ip: string } & PeerKey) {
+  return { path: '/session-history', query: { router: row.router_ip, peer: peerId(row) } }
 }
 
 const dumpColumns: Column<RouterDumpCount>[] = [
@@ -543,9 +544,9 @@ function stepBreakdown(by: 1 | -1) {
       </div>
       <p class="note">Sessions that are not up right now, worst first.</p>
       <ul class="attention-list">
-        <li v-for="p in attention.slice(0, ATTENTION_CAP)" :key="`${p.collector}|${p.router_ip}|${p.peer_ip}|${p.rib}`">
+        <li v-for="p in attention.slice(0, ATTENTION_CAP)" :key="`${p.collector}|${p.router_ip}|${peerId(p)}|${p.rib}`">
           <StatePill :state="p.state" />
-          <RouterLink class="mono value-link" :to="`/peers/${p.router_ip}/${p.peer_ip}`">{{ p.peer_ip }}</RouterLink>
+          <RouterLink class="mono value-link" :to="`/peers/${p.router_ip}/${peerId(p)}`">{{ peerLabel(p) }}</RouterLink>
           <span class="where">on <span class="mono">{{ p.router_ip }}</span> · {{ p.rib }} · AS{{ p.asn }} · {{ p.collector }}</span>
         </li>
       </ul>
@@ -603,7 +604,7 @@ function stepBreakdown(by: 1 | -1) {
           <span class="line">
             <Clock class="when" :iso="e.ts_collector" today />
             <EventKindMark :kind="e.kind" />
-            <span class="who mono" :title="`${e.router_sysname || e.router_ip} · ${e.peer_ip}`">{{ e.router_sysname || e.router_ip }} · {{ e.peer_ip }}</span>
+            <span class="who mono" :title="`${e.router_sysname || e.router_ip} · ${peerLabel(e)}`">{{ e.router_sysname || e.router_ip }} · {{ peerLabel(e) }}</span>
             <!-- WHOSE view this row is. /v1/events is one row per
                  (collector, router, peer, session), so a router two
                  collectors monitor sends two rows for one event -- and a
@@ -657,9 +658,9 @@ function stepBreakdown(by: 1 | -1) {
         <template #cell-peer_ip="{ row }">
           <RouterLink
             class="mono link"
-            :to="`/peers/${(row as RankedPeer).router_ip}/${(row as RankedPeer).peer_ip}`"
-          >{{ (row as RankedPeer).peer_ip }}</RouterLink>
-          <RouterLink class="history" :to="historyOf(row as RankedPeer)" :title="`Session history for ${(row as RankedPeer).peer_ip}`"><svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8a6 6 0 1 0 12 0a6 6 0 1 0-12 0M8 4.8V8l2.2 1.6" /></svg><span class="sr-only">Session history</span></RouterLink>
+            :to="`/peers/${(row as RankedPeer).router_ip}/${peerId(row as RankedPeer)}`"
+          >{{ peerLabel(row as RankedPeer) }}</RouterLink>
+          <RouterLink class="history" :to="historyOf(row as RankedPeer)" :title="`Session history for ${peerLabel(row as RankedPeer)}`"><svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8a6 6 0 1 0 12 0a6 6 0 1 0-12 0M8 4.8V8l2.2 1.6" /></svg><span class="sr-only">Session history</span></RouterLink>
         </template>
         <template #cell-router_sysname="{ row }">
           <RouterLink class="link" :class="{ unnamed: !(row as RankedPeer).router_sysname }" :to="peersOf(row as RankedPeer)">{{
@@ -802,9 +803,9 @@ function stepBreakdown(by: 1 | -1) {
         <template #cell-peer_ip="{ row }">
           <RouterLink
             class="mono link"
-            :to="`/peers/${(row as PeerLocRib).router_ip}/${(row as PeerLocRib).peer_ip}`"
-          >{{ (row as PeerLocRib).peer_ip }}</RouterLink>
-          <RouterLink class="history" :to="historyOf(row as PeerLocRib)" :title="`Session history for ${(row as PeerLocRib).peer_ip}`"><svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8a6 6 0 1 0 12 0a6 6 0 1 0-12 0M8 4.8V8l2.2 1.6" /></svg><span class="sr-only">Session history</span></RouterLink>
+            :to="`/peers/${(row as PeerLocRib).router_ip}/${peerId(row as PeerLocRib)}`"
+          >{{ peerLabel(row as PeerLocRib) }}</RouterLink>
+          <RouterLink class="history" :to="historyOf(row as PeerLocRib)" :title="`Session history for ${peerLabel(row as PeerLocRib)}`"><svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8a6 6 0 1 0 12 0a6 6 0 1 0-12 0M8 4.8V8l2.2 1.6" /></svg><span class="sr-only">Session history</span></RouterLink>
         </template>
         <template #cell-reported="{ row }">
           <span v-if="!(row as PeerLocRib).has_stat" data-no-stat>no stat</span>

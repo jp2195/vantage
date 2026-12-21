@@ -650,6 +650,7 @@ func TestHistoryFilterRendersOnlyWhatWasAsked(t *testing.T) {
 		Since:  at,
 		Router: netip.MustParseAddr("10.0.0.110"),
 		Peer:   netip.MustParseAddr("10.0.0.111"),
+		PeerRD: "65000:9",
 		RIB:    "in_pre",
 	}
 	if got, want := len(all.predicates().conds), reflect.TypeFor[HistoryFilter]().NumField(); got != want {

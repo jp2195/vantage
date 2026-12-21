@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { peerId, peerLabel } from '@/lib/peerId'
 import { computed, ref, watch } from 'vue'
 import { usePeers, useRouters } from '@/api/queries'
 import type { Peer, Router } from '@/api/generated'
@@ -96,16 +97,16 @@ const routerRows = computed<Router[]>(() => {
 const peerRows = computed<Peer[]>(() => {
   const rows = peers.value?.data ?? []
   const seen = new Map<string, Peer>()
-  for (const p of rows) if (!seen.has(p.peer_ip)) seen.set(p.peer_ip, p)
+  for (const p of rows) if (!seen.has(peerId(p))) seen.set(peerId(p), p)
   return [...seen.values()]
 })
 
 function groupByPeer(rows: Peer[]): Map<string, Peer[]> {
   const byPeer = new Map<string, Peer[]>()
   for (const p of rows) {
-    const group = byPeer.get(p.peer_ip)
+    const group = byPeer.get(peerId(p))
     if (group) group.push(p)
-    else byPeer.set(p.peer_ip, [p])
+    else byPeer.set(peerId(p), [p])
   }
   return byPeer
 }
@@ -173,7 +174,7 @@ const disagreeingPeers = computed<Set<string>>(() => {
 // on every dual-homed router until 2026-09-20.
 const collectorsForPeer = computed<Peer[]>(() => {
   if (!peerIp.value) return []
-  return (peers.value?.data ?? []).filter((p) => p.peer_ip === peerIp.value)
+  return (peers.value?.data ?? []).filter((p) => peerId(p) === peerIp.value)
 })
 
 // Defaults to the first collector rather than to nothing, so the common
@@ -219,12 +220,12 @@ watch(
     // will name, or the pin is a pair from two different collectors and the
     // endpoint refuses it.
     const byCollector = collectorsForPeer.value.find((x) => x.collector === collectorId.value)
-    const p = byCollector ?? peerRows.value.find((x) => x.peer_ip === peerIp.value)
+    const p = byCollector ?? peerRows.value.find((x) => peerId(x) === peerIp.value)
     const resolved =
       routerIp.value && p
         ? {
             router: routerIp.value,
-            peer: p.peer_ip,
+            peer: peerId(p),
             session: p.session_id,
             collector: p.collector,
           }
@@ -252,7 +253,7 @@ watch(
 watch([routerIp, peerIp], ([r, p]) => emit('select', { router: r, peer: p }))
 
 const chosenPeer = computed<Peer | undefined>(() =>
-  peerRows.value.find((x) => x.peer_ip === peerIp.value),
+  peerRows.value.find((x) => peerId(x) === peerIp.value),
 )
 
 /**
@@ -267,7 +268,7 @@ const chosenPeer = computed<Peer | undefined>(() =>
 const unlistedPeer = computed<string | undefined>(() => {
   const p = peerIp.value
   if (!p || !peers.value?.data) return undefined
-  return peerRows.value.some((x) => x.peer_ip === p) ? undefined : p
+  return peerRows.value.some((x) => peerId(x) === p) ? undefined : p
 })
 </script>
 
@@ -300,13 +301,13 @@ const unlistedPeer = computed<string | undefined>(() => {
              pair, so no consumer's behavior changes -- only what an
              operator can see. -->
         <option v-if="unlistedPeer" :value="unlistedPeer" disabled>
-          {{ unlistedPeer }} · no current session
+          {{ peerLabel(unlistedPeer) }} · no current session
         </option>
-        <option v-for="p in peerRows" :key="p.peer_ip" :value="p.peer_ip">
-          {{ p.peer_ip }} · AS{{ p.asn }}{{
-            disagreeingPeers.has(p.peer_ip)
+        <option v-for="p in peerRows" :key="peerId(p)" :value="peerId(p)">
+          {{ peerLabel(p) }} · AS{{ p.asn }}{{
+            disagreeingPeers.has(peerId(p))
               ? ' · collectors disagree'
-              : multiCollectorPeers.has(p.peer_ip)
+              : multiCollectorPeers.has(peerId(p))
                 ? ' · 2 collectors'
                 : ''
           }}
@@ -335,12 +336,12 @@ const unlistedPeer = computed<string | undefined>(() => {
        shown": /v1/rib/* performs no such fallback, and a request without
        collector= that needs one answers 400. -->
   <Notice
-    v-if="chosenPeer && multiCollectorPeers.has(chosenPeer.peer_ip)"
+    v-if="chosenPeer && multiCollectorPeers.has(peerId(chosenPeer))"
     class="ambiguous"
-    :tone="disagreeingPeers.has(chosenPeer.peer_ip) ? 'warn' : 'info'"
+    :tone="disagreeingPeers.has(peerId(chosenPeer)) ? 'warn' : 'info'"
     role="alert"
   >
-    <template v-if="disagreeingPeers.has(chosenPeer.peer_ip)">
+    <template v-if="disagreeingPeers.has(peerId(chosenPeer))">
       Two collectors monitor this peer and disagree on its state.
     </template>
     <!-- States what is true and stops. Adding "each keeps its own session

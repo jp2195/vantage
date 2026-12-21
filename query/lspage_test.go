@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/jp2195/vantage/chtest"
 )
 
 // TestLSNodesPageWalksEveryRowExactlyOnce is the load-bearing test for the
@@ -152,7 +154,7 @@ func TestLSNodesPageIsStableWhenANameChangesMidWalk(t *testing.T) {
 	// row already written for this node, so live_name's argMax resolves to
 	// THIS row's name once it lands.
 	const renamedTo = "ls-page-renamed-midwalk"
-	nodes, err := q.conn.PrepareBatch(ctx, "INSERT INTO "+q.db+".ls_nodes")
+	nodes, err := chtest.PrepareFixture(ctx, q.conn, q.db, "ls_nodes")
 	if err != nil {
 		t.Fatalf("prepare ls_nodes rename: %v", err)
 	}

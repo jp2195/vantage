@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { peerId, peerLabel } from '@/lib/peerId'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useRememberedScope } from '@/lib/rememberedScope'
@@ -416,10 +417,10 @@ type Routeish = Record<string, unknown>
  * populate.
  */
 const routeKeyFields: Record<'unicast' | 'vpn' | 'evpn', string[]> = {
-  unicast: ['router_ip', 'peer_ip', 'rib', 'prefix', 'path_id'],
-  vpn: ['router_ip', 'peer_ip', 'rib', 'rd', 'prefix', 'path_id'],
+  unicast: ['router_ip', 'peer_ip', 'peer_rd', 'rib', 'prefix', 'path_id'],
+  vpn: ['router_ip', 'peer_ip', 'peer_rd', 'rib', 'rd', 'prefix', 'path_id'],
   evpn: [
-    'router_ip', 'peer_ip', 'rib', 'route_type', 'rd',
+    'router_ip', 'peer_ip', 'peer_rd', 'rib', 'route_type', 'rd',
     'prefix', 'mac', 'ip', 'ethernet_tag', 'esi', 'path_id',
   ],
 }
@@ -472,7 +473,7 @@ const facts = computed<{ label: string; value: string }[]>(() => {
   out.push({ label: 'Paths', value: formatCount(distinctRoutes(u, 'unicast')) })
   out.push({
     label: 'Observing peers',
-    value: formatCount(new Set(u.map((r) => `${r.router_ip}/${r.peer_ip}`)).size),
+    value: formatCount(new Set(u.map((r) => `${r.router_ip}/${peerId(r)}`)).size),
   })
 
   // The ASNs the paths END at, which is what "origin" means on this shape;
@@ -546,7 +547,7 @@ const scopeNote = computed(() => {
  * this project audits for regardless of whether the key underneath also
  * collided. */
 function rowKey(r: UnicastRoute): string {
-  return [r.router_ip, r.peer_ip, r.rib, r.prefix, r.path_id].join('|')
+  return [r.router_ip, peerId(r), r.rib, r.prefix, r.path_id].join('|')
 }
 
 /**
@@ -562,7 +563,7 @@ function rowKey(r: UnicastRoute): string {
  * below therefore names the peer as well.
  */
 function historyKey(e: HistoryEvent): string {
-  return [e.router_ip, e.peer_ip, e.session_id, e.seq].join('|')
+  return [e.router_ip, peerId(e), e.session_id, e.seq].join('|')
 }
 
 /**
@@ -723,6 +724,7 @@ function compareSeq(a: string, b: string): number {
       :error="error ?? undefined"
       :min-width="PATHS_MIN_WIDTH"
     >
+      <template #cell-peer_ip="{ row }">{{ peerLabel(row as UnicastRoute) }}</template>
       <template #cell-as_path="{ row }">
         <span class="mono">{{ (row as UnicastRoute).as_path.join(' ') }}</span>
       </template>
@@ -885,7 +887,7 @@ function compareSeq(a: string, b: string): number {
             <!-- Who reported it. Two peers carry independent seq sequences
                  for the same prefix, so a line without them can be two
                  different events rendered identically. -->
-            <span class="mono via">{{ e.router_ip }} · {{ e.peer_ip }}</span>
+            <span class="mono via">{{ e.router_ip }} · {{ peerLabel(e) }}</span>
             <span class="mono path">{{ e.as_path.join(' ') }}</span>
             <!-- The collector clock is what ordered this list; the router's
                  own timestamp is shown because it is real, not because it

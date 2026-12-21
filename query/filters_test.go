@@ -369,10 +369,11 @@ func TestRouteFilterRendersOnlyWhatWasAsked(t *testing.T) {
 				Family: "ipv4u",
 				Router: netip.MustParseAddr("10.0.0.70"),
 				Peer:   netip.MustParseAddr("10.0.0.72"),
+				PeerRD: "65000:9",
 				RIB:    "loc_rib",
 			},
-			where: " AND r.prefix = ? AND r.family = ? AND r.router_ip = toIPv6(?) AND r.peer_ip = toIPv6(?) AND r.rib = ?",
-			args:  []any{"10.1.0.0/24", "ipv4u", "10.0.0.70", "10.0.0.72", "loc_rib"},
+			where: " AND r.prefix = ? AND r.family = ? AND r.router_ip = toIPv6(?) AND r.peer_ip = toIPv6(?) AND r.peer_rd = ? AND r.rib = ?",
+			args:  []any{"10.1.0.0/24", "ipv4u", "10.0.0.70", "10.0.0.72", "65000:9", "loc_rib"},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -443,6 +444,7 @@ func TestRouteFilterRendersEveryFieldItCarries(t *testing.T) {
 			Family:     "ipv4u",
 			Router:     netip.MustParseAddr("10.0.0.70"),
 			Peer:       netip.MustParseAddr("10.0.0.72"),
+			PeerRD:     "65000:9",
 			RIB:        "loc_rib",
 			OriginASN:  65000,
 			ThroughASN: 65001,
@@ -454,6 +456,7 @@ func TestRouteFilterRendersEveryFieldItCarries(t *testing.T) {
 			Family:     "ipv4u",
 			Router:     netip.MustParseAddr("10.0.0.70"),
 			Peer:       netip.MustParseAddr("10.0.0.72"),
+			PeerRD:     "65000:9",
 			RIB:        "loc_rib",
 			OriginASN:  65000,
 			ThroughASN: 65001,
@@ -517,11 +520,12 @@ func TestVPNRouteFilterRendersOnlyWhatWasAsked(t *testing.T) {
 				Family: "vpn4",
 				Router: netip.MustParseAddr("10.0.0.70"),
 				Peer:   netip.MustParseAddr("10.0.0.72"),
+				PeerRD: "65000:9",
 				RIB:    "loc_rib",
 			},
 			where: " AND r.prefix = ? AND r.rd = ? AND r.family = ? AND r.router_ip = toIPv6(?)" +
-				" AND r.peer_ip = toIPv6(?) AND r.rib = ?",
-			args: []any{"192.168.1.0/24", "65000:1", "vpn4", "10.0.0.70", "10.0.0.72", "loc_rib"},
+				" AND r.peer_ip = toIPv6(?) AND r.peer_rd = ? AND r.rib = ?",
+			args: []any{"192.168.1.0/24", "65000:1", "vpn4", "10.0.0.70", "10.0.0.72", "65000:9", "loc_rib"},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -564,6 +568,7 @@ func TestVPNRouteFilterRendersOnlyWhatWasAsked(t *testing.T) {
 			Family:     "vpn4",
 			Router:     netip.MustParseAddr("10.0.0.70"),
 			Peer:       netip.MustParseAddr("10.0.0.72"),
+			PeerRD:     "65000:9",
 			RIB:        "loc_rib",
 			OriginASN:  65000,
 			ThroughASN: 65001,
@@ -576,6 +581,7 @@ func TestVPNRouteFilterRendersOnlyWhatWasAsked(t *testing.T) {
 			Family:     "vpn4",
 			Router:     netip.MustParseAddr("10.0.0.70"),
 			Peer:       netip.MustParseAddr("10.0.0.72"),
+			PeerRD:     "65000:9",
 			RIB:        "loc_rib",
 			OriginASN:  65000,
 			ThroughASN: 65001,
@@ -656,11 +662,12 @@ func TestEVPNRouteFilterRendersOnlyWhatWasAsked(t *testing.T) {
 				RouteType: 5,
 				Router:    netip.MustParseAddr("10.0.0.90"),
 				Peer:      netip.MustParseAddr("10.0.0.91"),
+				PeerRD:    "65000:9",
 				RIB:       "in_pre",
 			},
 			where: " AND r.prefix = ? AND r.rd = ? AND r.route_type = ?" +
-				" AND r.router_ip = toIPv6(?) AND r.peer_ip = toIPv6(?) AND r.rib = ?",
-			args: []any{"192.168.95.0/24", "65090:5", uint8(5), "10.0.0.90", "10.0.0.91", "in_pre"},
+				" AND r.router_ip = toIPv6(?) AND r.peer_ip = toIPv6(?) AND r.peer_rd = ? AND r.rib = ?",
+			args: []any{"192.168.95.0/24", "65090:5", uint8(5), "10.0.0.90", "10.0.0.91", "65000:9", "in_pre"},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -700,6 +707,7 @@ func TestEVPNRouteFilterRendersOnlyWhatWasAsked(t *testing.T) {
 			RouteType:  5,
 			Router:     netip.MustParseAddr("10.0.0.90"),
 			Peer:       netip.MustParseAddr("10.0.0.91"),
+			PeerRD:     "65000:9",
 			RIB:        "in_pre",
 			OriginASN:  65000,
 			ThroughASN: 65001,
@@ -712,6 +720,7 @@ func TestEVPNRouteFilterRendersOnlyWhatWasAsked(t *testing.T) {
 			RouteType:  5,
 			Router:     netip.MustParseAddr("10.0.0.90"),
 			Peer:       netip.MustParseAddr("10.0.0.91"),
+			PeerRD:     "65000:9",
 			RIB:        "in_pre",
 			OriginASN:  65000,
 			ThroughASN: 65001,
@@ -791,6 +800,7 @@ func TestFilterStructsAgreeOnTheirSharedDimensions(t *testing.T) {
 		"Covers": "string",
 		"Router": "netip.Addr",
 		"Peer":   "netip.Addr",
+		"PeerRD": "string",
 		"RIB":    "string",
 
 		// OriginASN and ThroughASN read the live AS path -- see wideASN --

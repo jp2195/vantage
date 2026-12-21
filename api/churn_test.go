@@ -74,7 +74,7 @@ func insertChurnJoinRoute(t *testing.T, peer string, session, seq uint64) {
 	ctx := t.Context()
 	conn := chtest.Require(t, ctx, apiTestDB)
 	ts := time.Now().UTC().Add(-time.Duration(30-seq) * time.Minute)
-	batch, err := conn.PrepareBatch(ctx, "INSERT INTO "+apiTestDB+".route_unicast")
+	batch, err := chtest.PrepareFixture(ctx, conn, apiTestDB, "route_unicast")
 	if err != nil {
 		t.Fatalf("prepare route_unicast: %v", err)
 	}

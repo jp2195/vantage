@@ -181,7 +181,7 @@ func seedRetentionFixture(t *testing.T, ctx context.Context, q *Q) {
 
 	// The link-state End-of-RIB reaches eor_current through ls_events, not
 	// eor_events: eor_current_ls_mv copies it as family 'ls'.
-	events, err := q.conn.PrepareBatch(ctx, "INSERT INTO "+q.db+".ls_events")
+	events, err := chtest.PrepareFixture(ctx, q.conn, q.db, "ls_events")
 	if err != nil {
 		t.Fatalf("prepare ls_events: %v", err)
 	}
@@ -197,7 +197,7 @@ func seedRetentionFixture(t *testing.T, ctx context.Context, q *Q) {
 		t.Fatalf("send ls_events: %v", err)
 	}
 
-	nodes, err := q.conn.PrepareBatch(ctx, "INSERT INTO "+q.db+".ls_nodes")
+	nodes, err := chtest.PrepareFixture(ctx, q.conn, q.db, "ls_nodes")
 	if err != nil {
 		t.Fatalf("prepare ls_nodes: %v", err)
 	}
@@ -371,7 +371,7 @@ func TestStateOlderThanRetentionIsStillCurrent(t *testing.T) {
 	// carried across a cursor, not only resolved once.
 	t.Run("RIBPageUnicast", func(t *testing.T) {
 		pages, _ := walkRIB(t, func(cur *RIBCursor) ([]Route, *RIBCursor, error) {
-			return q.RIBPageUnicast(ctx, router, peer, retentionRIB, cur, 4)
+			return q.RIBPageUnicast(ctx, RIBScope{Router: router, Peer: peer, RIB: retentionRIB}, cur, 4)
 		})
 		var got []string
 		for _, page := range pages {
@@ -388,7 +388,7 @@ func TestStateOlderThanRetentionIsStillCurrent(t *testing.T) {
 	})
 
 	t.Run("RIBPageVPN", func(t *testing.T) {
-		rows, next, err := q.RIBPageVPN(ctx, router, peer, retentionRIB, nil, 100)
+		rows, next, err := q.RIBPageVPN(ctx, RIBScope{Router: router, Peer: peer, RIB: retentionRIB}, nil, 100)
 		if err != nil {
 			t.Fatalf("RIBPageVPN: %v", err)
 		}
@@ -398,7 +398,7 @@ func TestStateOlderThanRetentionIsStillCurrent(t *testing.T) {
 	})
 
 	t.Run("RIBPageEVPN", func(t *testing.T) {
-		rows, next, err := q.RIBPageEVPN(ctx, router, peer, retentionRIB, nil, 100)
+		rows, next, err := q.RIBPageEVPN(ctx, RIBScope{Router: router, Peer: peer, RIB: retentionRIB}, nil, 100)
 		if err != nil {
 			t.Fatalf("RIBPageEVPN: %v", err)
 		}

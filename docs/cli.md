@@ -123,6 +123,11 @@ router, so when more than one collector watches it, name one with
 `-collector` (for example `-collector dev-c1`); without it the walk is refused
 and the error lists the collectors to choose from.
 
+A router can have peers with one address in several VRFs. Tables show such a
+peer as `10.2.0.2 (65000:10)`, the address and the VRF's route distinguisher,
+and `-peer-rd 65000:10` beside `-peer` picks it out. `-peer-rd 0:0` picks the
+peer outside any VRF; without the flag the answer covers every one.
+
 ## Capturing and replaying BMP: `vantage capture`, `vantage reparse`
 
 `vantage capture` writes one router's raw BMP messages to a file, plus a

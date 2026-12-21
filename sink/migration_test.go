@@ -3,6 +3,8 @@ package sink
 import (
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/jp2195/vantage/chtest"
@@ -96,5 +98,111 @@ func TestMigration001MatchesAFreshSchema(t *testing.T) {
 	if v, n := version(); v != 2 || n != 2 {
 		t.Errorf("after a second application: max(version) = %d over %d rows, want 2 over 2 -- "+
 			"the version INSERT must be conditional", v, n)
+	}
+}
+
+// TestMigration002MatchesAFreshSchema applies 002-route-identity.sql to a
+// version 2 database (testdata/schema-v2.sql, the schema.sql of that version)
+// holding a row, and requires every table to end up with the columns, engine
+// and keys of a fresh one, the row to survive, and a second application to
+// change nothing. It then writes through the materialized views, whose column
+// list is fixed when a view is created: a view the migration left alone would
+// drop the new columns on their way to the current tables.
+func TestMigration002MatchesAFreshSchema(t *testing.T) {
+	const db = "vantage_sink_migration2_test"
+	ctx := t.Context()
+	conn := chtest.Require(t, ctx, db)
+
+	apply := func(path string) {
+		t.Helper()
+		body, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, stmt := range chtest.SchemaStatements(string(body), db) {
+			if err := conn.Exec(ctx, stmt); err != nil {
+				t.Fatalf("%s: %v", path, err)
+			}
+		}
+	}
+	shape := func() []string {
+		t.Helper()
+		var out []string
+		for _, sql := range []string{
+			`SELECT concat(table, ' ', toString(position), ' ', name, ' ', type, ' ', default_kind, ' ', default_expression)
+			 FROM system.columns WHERE database = ? AND table NOT LIKE '%\\_mv' ORDER BY table, position`,
+			`SELECT concat(name, ' ', engine_full, ' PRIMARY ', primary_key, ' SORT ', sorting_key, ' ', as_select)
+			 FROM system.tables WHERE database = ? AND name NOT LIKE 'test_%' ORDER BY name`,
+		} {
+			var part []string
+			if err := conn.QueryRow(ctx, "SELECT groupArray(*) FROM ("+sql+")", db).Scan(&part); err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, part...)
+		}
+		return out
+	}
+	diff := func(got, want []string) string {
+		var b strings.Builder
+		for _, l := range got {
+			if !slices.Contains(want, l) {
+				b.WriteString("\n  migrated: " + l)
+			}
+		}
+		for _, l := range want {
+			if !slices.Contains(got, l) {
+				b.WriteString("\n  fresh:    " + l)
+			}
+		}
+		return b.String()
+	}
+	scalar := func(sql string) string {
+		t.Helper()
+		var s string
+		if err := conn.QueryRow(ctx, "SELECT toString(("+strings.ReplaceAll(sql, "vantage.", db+".")+"))").Scan(&s); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+		return s
+	}
+
+	fresh := shape()
+	if err := conn.Exec(ctx, "DROP DATABASE "+db+" SYNC"); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.Exec(ctx, "CREATE DATABASE "+db); err != nil {
+		t.Fatal(err)
+	}
+	apply(filepath.Join("testdata", "schema-v2.sql"))
+	if v := scalar("SELECT max(version) FROM vantage.schema_version"); v != "2" {
+		t.Fatalf("testdata/schema-v2.sql is version %s", v)
+	}
+	old := shape()
+	if diff(old, fresh) == "" {
+		t.Fatal("version 2 already has the shape of a fresh schema; this test compares nothing")
+	}
+	insert := func(columns, values string) {
+		t.Helper()
+		if err := conn.Exec(ctx, "INSERT INTO "+db+".route_evpn (router_ip, peer_ip, ts_router, ts_collector, mac"+columns+
+			") VALUES ('192.0.2.1', '192.0.2.2', now64(6), now64(6), '00:00:5e:00:53:01'"+values+")"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	insert("", "")
+
+	migration := filepath.Join("..", "deploy", "clickhouse", "migrations", "002-route-identity.sql")
+	for _, pass := range []string{"first", "second"} {
+		apply(migration)
+		if d := diff(shape(), fresh); d != "" {
+			t.Errorf("after the %s application the schema differs from a fresh one:%s", pass, d)
+		}
+		if v := scalar("SELECT groupArray(version) FROM (SELECT version FROM vantage.schema_version ORDER BY version)"); v != "[2,3]" {
+			t.Errorf("after the %s application schema_version holds %s, want [2,3]", pass, v)
+		}
+	}
+	insert(", peer_rd, peer_session, nlri_hash", ", '65000:1', 2, 7")
+	for _, table := range []string{"route_evpn", "route_evpn_current"} {
+		if got := scalar("SELECT arraySort(groupArray((peer_rd, peer_session, nlri_hash))) FROM vantage." + table); got != "[('',0,0),('65000:1',2,7)]" {
+			t.Errorf("%s holds %s", table, got)
+		}
 	}
 }
