@@ -17,12 +17,8 @@ import (
 // per bucket.
 type ChurnFilter struct {
 	// Since bounds the read inclusively against ts_collector, exactly as
-	// CollectionFilter.Since does, and carries the same consequence for what
-	// the answer MEANS: the classification runs inside the window, so a
-	// route whose real session dump landed before Since has its earliest
-	// in-window observation counted as a dump. Widening the window can move
-	// a row from Readvertise to Dump. That is the semantics route-churn.json
-	// already ships and TestDumpCountsAgreesWithTheDashboards pins.
+	// CollectionFilter.Since does. It does not change what a row is counted
+	// as; see there.
 	Since time.Time
 
 	// Until bounds the read at the top, exclusively. Zero leaves it open.
@@ -102,8 +98,9 @@ type ChurnBucket struct {
 	// row in it, which would put a bar wherever a router happened to speak.
 	TS time.Time
 
-	// Readvertise is a route re-sent inside a session that had already sent
-	// it: the network doing something, as opposed to the session restarting.
+	// Readvertise is every announcement that is not part of a session dump:
+	// a route sent again, or one that is new since the table was sent. The
+	// network doing something, as opposed to a session starting.
 	Readvertise uint64
 
 	// Withdraw is a withdrawal, whether or not it is the first thing seen
@@ -112,8 +109,8 @@ type ChurnBucket struct {
 	// so a withdrawal is always a change and never a dump.
 	Withdraw uint64
 
-	// Dump is the first non-withdrawal observation of a route inside its
-	// session: the session re-sending what it already knew. A DUMP IS NOT A
+	// Dump is the first announcement of a route in a session, made before
+	// the session's table dump ended (dumpClassifiedSQL). A DUMP IS NOT A
 	// FAILURE; see RouterDumpCount for the same warning at more length.
 	Dump uint64
 }
@@ -230,9 +227,7 @@ ORDER BY bucket`
 // An empty window is an answer, not an error: a chart with no bars says
 // nothing churned then, which is a fact this archive can support.
 //
-// The window is applied BEFORE the classification, inside each table's own
-// subquery, exactly as the dashboards apply theirs. See ChurnFilter.Since for
-// what that does to the meaning of a bar near the window's edge.
+// The window decides which rows are counted, not what they are counted as.
 func (q *Q) ChurnBuckets(ctx context.Context, f ChurnFilter) ([]ChurnBucket, error) {
 	if f.Bucket < time.Second {
 		return nil, fmt.Errorf("%w: churn bucket must be at least a second, got %s",
@@ -262,9 +257,9 @@ func (q *Q) ChurnBuckets(ctx context.Context, f ChurnFilter) ([]ChurnBucket, err
 	where := w.clause()
 
 	stmt := fmt.Sprintf(churnBucketsSQL,
-		fmt.Sprintf(dumpClassifiedSQL, q.db, "route_unicast", unicastRouteIdentity, where, ", collector_id"),
-		fmt.Sprintf(dumpClassifiedSQL, q.db, "route_vpn", vpnRouteIdentity, where, ", collector_id"),
-		fmt.Sprintf(dumpClassifiedSQL, q.db, "route_evpn", evpnRouteIdentity, where, ", collector_id"),
+		q.classifiedUnicast(where, ", collector_id"),
+		q.classifiedVPN(where, ", collector_id"),
+		q.classifiedEVPN(where, ", collector_id"),
 		int(f.Bucket.Seconds()),
 	)
 
@@ -525,9 +520,9 @@ func (q *Q) ChurnPeerActivity(ctx context.Context, f ChurnFilter) ([]ChurnPeerAc
 	// statement resolves it with argMax.
 	const extra = ", collector_id, peer_ip, peer_rd"
 	stmt := fmt.Sprintf(churnPeerActivitySQL,
-		fmt.Sprintf(dumpClassifiedSQL, q.db, "route_unicast", unicastRouteIdentity, where, extra),
-		fmt.Sprintf(dumpClassifiedSQL, q.db, "route_vpn", vpnRouteIdentity, where, extra),
-		fmt.Sprintf(dumpClassifiedSQL, q.db, "route_evpn", evpnRouteIdentity, where, extra),
+		q.classifiedUnicast(where, extra),
+		q.classifiedVPN(where, extra),
+		q.classifiedEVPN(where, extra),
 		int(f.Bucket.Seconds()),
 	)
 
@@ -584,9 +579,9 @@ func (q *Q) ChurnByPeer(ctx context.Context, f ChurnFilter) ([]PeerChurn, error)
 
 	const extra = ", collector_id, peer_ip, peer_rd, peer_asn"
 	stmt := fmt.Sprintf(churnByPeerSQL,
-		fmt.Sprintf(dumpClassifiedSQL, q.db, "route_unicast", unicastRouteIdentity, where, extra),
-		fmt.Sprintf(dumpClassifiedSQL, q.db, "route_vpn", vpnRouteIdentity, where, extra),
-		fmt.Sprintf(dumpClassifiedSQL, q.db, "route_evpn", evpnRouteIdentity, where, extra),
+		q.classifiedUnicast(where, extra),
+		q.classifiedVPN(where, extra),
+		q.classifiedEVPN(where, extra),
 	)
 
 	// Three arms, so the WHERE's values are bound three times in the order
@@ -707,7 +702,7 @@ func (q *Q) ChurnByPrefix(ctx context.Context, f ChurnFilter) ([]PrefixChurn, er
 	// counts over them.
 	const extra = ", prefix, session_id, collector_id, peer_ip, peer_rd, rib, family, path_id"
 	stmt := fmt.Sprintf(churnByPrefixSQL,
-		fmt.Sprintf(dumpClassifiedSQL, q.db, "route_unicast", unicastRouteIdentity, where, extra),
+		q.classifiedUnicast(where, extra),
 		maxChurnPrefixes,
 	)
 

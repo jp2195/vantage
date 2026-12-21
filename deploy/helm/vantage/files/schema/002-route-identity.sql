@@ -126,5 +126,36 @@ ALTER TABLE vantage.eor_current_ls_mv MODIFY QUERY
 SELECT collector_id, router_ip, peer_ip, rib, session_id, 'ls' AS family, peer_rd, peer_session, seq
 FROM vantage.ls_events WHERE end_of_rib = 1;
 
+-- When each peer session's table dump ended. A router sends its whole table
+-- when a BMP or BGP session starts, and those rows are not route changes.
+--
+-- dump_marks holds the seq of the first End-of-RIB marker, by 'rib/family':
+-- seq counts within one peer view, so a route with a higher seq came after
+-- the dump. Many routers never send the marker for the dump that starts a BMP
+-- session (IOS-XE and NX-OS among them), so dump_until is ten minutes
+-- after the Peer Up, for the views that have no mark.
+--
+-- It reads history and not the current tables, so that a superseded session
+-- can still be judged. A session whose Peer Up has expired began before any
+-- row still stored: dump_until is then 1970, and none of its rows are a dump.
+--
+-- Read by query/ and by the churn dashboards, so that one definition of a
+-- dump serves both.
+CREATE VIEW IF NOT EXISTS vantage.table_dumps AS
+SELECT collector_id, router_ip, peer_ip, peer_rd, session_id, peer_session,
+       minMap(map(view, seq))                               AS dump_marks,
+       minIf(ts_collector, view = '') + INTERVAL 10 MINUTE  AS dump_until
+FROM
+(
+    SELECT collector_id, router_ip, peer_ip, peer_rd, session_id, peer_session,
+           '' AS view, toUInt64(0) AS seq, ts_collector
+    FROM vantage.peer_events WHERE kind = 'up'
+    UNION ALL
+    SELECT collector_id, router_ip, peer_ip, peer_rd, session_id, peer_session,
+           concat(toString(rib), '/', toString(family)) AS view, seq, ts_collector
+    FROM vantage.eor_events WHERE seq > 0
+)
+GROUP BY collector_id, router_ip, peer_ip, peer_rd, session_id, peer_session;
+
 INSERT INTO vantage.schema_version (version)
 SELECT 3 WHERE (SELECT max(version) FROM vantage.schema_version) < 3;

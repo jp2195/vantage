@@ -299,7 +299,7 @@ func compareArchives(t *testing.T, ctx context.Context, conn driver.Conn, db1, d
 	// archived.
 	var tables []string
 	rows, err := conn.Query(ctx, `SELECT name FROM system.tables
-		WHERE database = ? AND engine != 'MaterializedView'
+		WHERE database = ? AND engine NOT IN ('MaterializedView', 'View')
 		  AND name NOT IN ('schema_version', 'cleanup_lease', 'collector_beats') ORDER BY name`, db1)
 	if err != nil {
 		t.Fatal(err)

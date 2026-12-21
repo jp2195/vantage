@@ -469,7 +469,10 @@ var churnDualHomedOnce sync.Once
 // three different numbers.
 func insertChurnDualHomedFixture(t *testing.T, ctx context.Context, q *Q) {
 	t.Helper()
-	churnDualHomedOnce.Do(func() { seedChurnDualHomed(t, ctx, q) })
+	churnDualHomedOnce.Do(func() {
+		seedChurnDualHomed(t, ctx, q)
+		endDumps(t, ctx, q, churnDualRouter)
+	})
 }
 
 func seedChurnDualHomed(t *testing.T, ctx context.Context, q *Q) {
@@ -721,7 +724,10 @@ var churnStaggeredOnce sync.Once
 
 func insertChurnStaggeredFixture(t *testing.T, ctx context.Context, q *Q) {
 	t.Helper()
-	churnStaggeredOnce.Do(func() { seedChurnStaggered(t, ctx, q) })
+	churnStaggeredOnce.Do(func() {
+		seedChurnStaggered(t, ctx, q)
+		endDumps(t, ctx, q, churnStagRouter)
+	})
 }
 
 func seedChurnStaggered(t *testing.T, ctx context.Context, q *Q) {

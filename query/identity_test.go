@@ -25,13 +25,19 @@ import (
 // bmpFeed returns a function that archives BMP messages from one router.
 func bmpFeed(t *testing.T, router netip.Addr) func(msgs ...[]byte) {
 	t.Helper()
+	return bmpFeedAt(t, router, time.Now)
+}
+
+// bmpFeedAt is bmpFeed with the collector's clock.
+func bmpFeedAt(t *testing.T, router netip.Addr, now func() time.Time) func(msgs ...[]byte) {
+	t.Helper()
 	requireQuery(t, t.Context())
 	ch, err := sink.NewClickHouse(t.Context(), secret.NewClickHouseDSN(chtest.DSN(testDB)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { ch.Close() })
-	s := collector.NewSession(router, "identity-test", uint64(time.Now().UnixNano()), time.Now, collector.Overrides{})
+	s := collector.NewSession(router, "identity-test", uint64(now().UnixNano()), now, collector.Overrides{})
 	stream := uint64(0)
 	return func(msgs ...[]byte) {
 		t.Helper()
@@ -298,5 +304,72 @@ func TestAWithdrawnLinkLeavesCurrentState(t *testing.T) {
 	}
 	if !withID {
 		t.Error("no link reported the interface id its attribute carries")
+	}
+}
+
+// A route is part of a table dump until the dump ends, at the End-of-RIB
+// marker or ten minutes after a Peer Up without one. Being the first the
+// window holds of its route does not make a row part of a dump.
+func TestAChangeIsNotADumpWhateverTheWindow(t *testing.T) {
+	q := requireQuery(t, t.Context())
+	router := netip.MustParseAddr("192.0.2.105")
+	start := time.Now().Add(-6 * time.Hour).Truncate(time.Second)
+	clock := start
+	feed := bmpFeedAt(t, router, func() time.Time { return clock })
+
+	marked := bmp.PeerHeader{Addr: netip.MustParseAddr("192.0.2.2"), AS: 64496, BGPID: "192.0.2.2", Timestamp: start}
+	unmarked := bmp.PeerHeader{Addr: netip.MustParseAddr("192.0.2.3"), AS: 64497, BGPID: "192.0.2.3", Timestamp: start}
+	endOfRIB := bmptest.RouteMonitoring(marked, bgp.BuildUpdate{})
+
+	feed(identityPeerUp(marked, 40001, bgp.FamilyIPv4U), identityPeerUp(unmarked, 40002, bgp.FamilyIPv4U))
+	clock = start.Add(time.Minute)
+	feed(
+		identityAnnounce(marked, "198.51.100.0/25"), identityAnnounce(marked, "198.51.100.128/25"), endOfRIB,
+		identityAnnounce(marked, "203.0.113.0/25"), // new, after the marker
+		identityAnnounce(unmarked, "198.51.100.0/25"),
+	)
+	changes := start.Add(3 * time.Hour)
+	clock = changes
+	feed(
+		identityAnnounce(marked, "198.51.100.0/25"),
+		identityAnnounce(unmarked, "198.51.100.0/25"),
+		identityAnnounce(unmarked, "203.0.113.128/25"), // new, long after the Peer Up
+	)
+	flap := start.Add(4 * time.Hour)
+	clock = flap
+	feed(
+		bmptest.PeerDown(marked, 2, nil), identityPeerUp(marked, 40003, bgp.FamilyIPv4U),
+		identityAnnounce(marked, "198.51.100.0/25"), identityAnnounce(marked, "198.51.100.128/25"), endOfRIB,
+	)
+
+	type counts struct{ dump, readvertise uint64 }
+	for _, tc := range []struct {
+		name             string
+		since            time.Time
+		marked, unmarked counts
+	}{
+		{"from the start", start, counts{4, 2}, counts{1, 2}},
+		{"after the first dumps", changes, counts{2, 1}, counts{0, 2}},
+		{"the flap only", flap, counts{2, 0}, counts{}},
+	} {
+		peers, err := q.ChurnByPeer(t.Context(), ChurnFilter{Router: router, Since: tc.since})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[netip.Addr]counts{}
+		for _, p := range peers {
+			got[p.PeerIP] = counts{p.Dump, p.Readvertise}
+		}
+		if got[marked.Addr] != tc.marked || got[unmarked.Addr] != tc.unmarked {
+			t.Errorf("%s: dumps and changes are %+v with a marker and %+v without, want %+v and %+v",
+				tc.name, got[marked.Addr], got[unmarked.Addr], tc.marked, tc.unmarked)
+		}
+		rows, _, err := q.DumpCounts(t.Context(), CollectionFilter{Router: router, Since: tc.since})
+		if err != nil || len(rows) != 1 {
+			t.Fatalf("%s: DumpCounts: %d rows, %v", tc.name, len(rows), err)
+		}
+		if want := tc.marked.dump + tc.unmarked.dump; rows[0].Dumps != want {
+			t.Errorf("%s: DumpCounts says %d dumps, want %d", tc.name, rows[0].Dumps, want)
+		}
 	}
 }

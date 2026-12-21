@@ -400,3 +400,22 @@ func PrepareFixture(ctx context.Context, conn driver.Conn, db, table string) (dr
 	}
 	return conn.PrepareBatch(ctx, fmt.Sprintf("INSERT INTO %s.%s (%s)", db, table, strings.Join(cols, ", ")))
 }
+
+// EndDumpsAfterFixture stores an End-of-RIB marker after the last route of
+// every peer session the given routers have, for a fixture that writes routes
+// alone and means the first announcement of each to be part of the session's
+// table dump. Without a marker or a Peer Up, none of them is
+// (vantage.table_dumps).
+func EndDumpsAfterFixture(ctx context.Context, conn driver.Conn, db string, routers ...string) error {
+	const view = "collector_id, router_ip, router_sysname, peer_ip, rib, peer_asn, peer_bgp_id, session_id, peer_rd, peer_session"
+	var arms []string
+	for table, family := range map[string]string{
+		"route_unicast": "toString(family)", "route_vpn": "toString(family)", "route_evpn": "'evpn'",
+	} {
+		arms = append(arms, "SELECT "+view+", "+family+" AS family, seq, stream_seq, ts_router, ts_collector FROM "+db+"."+table)
+	}
+	return conn.Exec(ctx, "INSERT INTO "+db+".eor_events ("+view+", family, seq, stream_seq, ts_router, ts_collector) "+
+		"SELECT "+view+", family, max(seq) + 1, max(stream_seq) + 1, max(ts_router), max(ts_collector) "+
+		"FROM ("+strings.Join(arms, " UNION ALL ")+") "+
+		"WHERE router_ip IN (SELECT toIPv6(arrayJoin(?))) GROUP BY "+view+", family", routers)
+}

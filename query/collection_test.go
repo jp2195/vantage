@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/jp2195/vantage/chtest"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -108,6 +109,13 @@ func collectionFilterFor(router string) CollectionFilter {
 // depending on which tests ran and in what order.
 var collectionFixturesOnce sync.Once
 
+func endDumps(t *testing.T, ctx context.Context, q *Q, routers ...string) {
+	t.Helper()
+	if err := chtest.EndDumpsAfterFixture(ctx, q.conn, q.db, routers...); err != nil {
+		t.Fatalf("mark the end of the fixtures' table dumps: %v", err)
+	}
+}
+
 // seedCollectionFixtures writes this file's entire population, exactly once
 // per test binary. Every test calls it; none of them may seed anything of
 // their own outside it.
@@ -130,6 +138,8 @@ func seedCollectionFixtures(t *testing.T, ctx context.Context, q *Q) {
 		seedLocRIBSessionFallbackFixture(t, ctx, q)
 		seedFlagCountsFixtures(t, ctx, q)
 		seedChurnGroupingFixtures(t, ctx, q)
+		endDumps(t, ctx, q, dumpRouterRedump, dumpRouterChange, dumpRouterWithdraw,
+			dumpRouterVPNIdentity, dumpRouterEVPNIdentity, dumpRouterParityUnicast, dumpRouterParityEVPN, churnRouterGrouping)
 	})
 }
 

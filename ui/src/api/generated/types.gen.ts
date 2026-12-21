@@ -272,7 +272,7 @@ export type ChurnBucket = {
      */
     ts: string;
     /**
-     * Rows that are neither a session dump nor a withdrawal: a route re-sent inside a session that had already sent it. The network doing something, as opposed to the session restarting.
+     * Announcements that are not part of a session dump: a route sent again, or a route that is new since the table was sent. The network doing something, as opposed to a session restarting.
      *
      */
     readvertise: number;
@@ -282,7 +282,7 @@ export type ChurnBucket = {
      */
     withdraw: number;
     /**
-     * First non-withdrawal observation of a route inside its session. Ordinary BMP behavior after a session reset, and not a fault.
+     * First announcement of a route in a session, made before the session's table dump ended. Ordinary behavior after a session starts, and not a fault.
      *
      */
     dump: number;
@@ -2453,10 +2453,10 @@ export type CollectionChurnError = CollectionChurnErrors[keyof CollectionChurnEr
 export type CollectionChurnResponses = {
     /**
      * One row per time bucket, in ascending order, covering only the buckets the window actually held rows in -- a gap in the series is a bucket with nothing archived in it, and this endpoint does not synthesize an empty row to fill it.
-     * THE THREE COUNTS ARE MUTUALLY EXCLUSIVE AND SUM TO EVERY ROW THE BUCKET HELD. `dump` is the first non-withdrawal observation of a route inside its session -- the session re-sending what it already knew; `withdraw` is a withdrawal, whether or not it is the first thing seen for that route in its session; and `readvertise` is everything else, a route re-sent inside a session that had already sent it. A session dump is never a withdrawal, by the classification's own definition.
+     * THE THREE COUNTS ARE MUTUALLY EXCLUSIVE AND SUM TO EVERY ROW THE BUCKET HELD. `dump` is the first announcement of a route in a session, made while the router was still sending the table a new session starts with; `withdraw` is a withdrawal, whether or not it is the first thing seen for that route in its session; and `readvertise` is every other announcement: a route sent again, or a route that is new since the table was sent. A session dump is never a withdrawal, by the classification's own definition.
      * THESE ARE NOT /v1/collection/dumps' TWO. That path's `changes` is everything that is not a dump, WITHDRAWALS INCLUDED, so anything reconciling the two answers must add `readvertise` and `withdraw` before comparing. Folding withdrawals into re-advertisements would draw a table being emptied and a table being refreshed as the same bar.
      * A DUMP IS NOT A FAILURE. A router re-sending its table after a BMP session reset is ordinary behavior; this series says what the window's archived rows are composed of, and nothing here is scored or ranked.
-     * THE WINDOW IS APPLIED BEFORE THE CLASSIFICATION, inside each table's own subquery, exactly as deploy/grafana/dashboards/ route-churn.json applies its own -- this endpoint computes that panel's classification through the same expression. So a "dump" is the first observation of a route, in its session, THAT THIS WINDOW CONTAINS: a route whose real dump landed an hour before since= has its earliest in-window re-advertisement reported as a dump, and widening the window can move a row from readvertise to dump.
+     * A DUMP ENDS. It ends at the session's first End-of-RIB marker for that RIB view and family, or ten minutes after the Peer Up where the router sent no marker, as many do not for the dump that starts a BMP session. A route announced for the first time after that is `readvertise`, and so is the first change this window holds of a route the router sent before the window opened.
      * meta.churn_bucket carries the width every bar was computed at, always, including when data is empty -- bucket= is optional, so the width is a decision this daemon can make, and a chart labeled with a width it did not use is the same defect as one labeled with a window it did not use.
      *
      */

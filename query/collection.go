@@ -53,27 +53,17 @@ type CollectionFilter struct {
 	// this layer does not pretend the query is unaffordable when it was
 	// measured and is not.
 	//
-	// WHAT IT MEANS FOR THE ANSWER, which is not only a matter of cost:
-	// the window is applied BEFORE the classification, inside each table's
-	// own subquery, exactly as the shipped dashboards apply theirs. So a
-	// "session dump" is the first observation of a route, in its session,
-	// THAT THIS WINDOW CONTAINS -- not the first one that ever happened. A
-	// route whose real dump landed an hour before `since` has its earliest
-	// in-window re-advertisement reported as a dump. Widening the window can
-	// therefore move a row from changes to dumps. That is the semantics
-	// route-churn.json and evpn-churn.json already ship and that
-	// TestDumpCountsAgreesWithTheDashboards pins; reporting a different one
-	// here would mean Grafana and the API disagreeing about what a dump is.
+	// It decides which rows are counted and not what they are counted as: a
+	// row is a dump by when its session's table dump ended, which
+	// dumpClassifiedSQL reads whatever the window. The one exception is a
+	// window that opens in the middle of a dump, where a route sent twice
+	// before the dump ended may have its second row counted as the dump.
 	Since time.Time
 
 	// Router narrows to one router; the zero Addr crosses the whole fleet.
 	//
-	// It is safe to apply before the classification for a reason the window
-	// bound is not: router_ip is one of the PARTITION BY columns of all three
-	// identities, so removing another router's rows cannot change which row
-	// is the minimum of any surviving partition. Narrowing by router reads
-	// less and answers identically; narrowing by time reads less and can
-	// answer differently (see Since).
+	// It cannot change how any row is classified: router_ip is one of the
+	// PARTITION BY columns of all three identities.
 	Router netip.Addr
 
 	// Limit caps the routers returned, through clampRIBLimit -- the same
@@ -169,52 +159,49 @@ const locRIBRouteKeyWithinPeer = "rib, family, prefix, path_id"
 // dumpClassifiedSQL classifies every row of ONE route table, and is rendered
 // three times -- once per table, once per identity.
 //
-// The expression is the one that shipped to deploy/grafana/dashboards/
-// route-churn.json and evpn-churn.json, unchanged:
+// A row is a session dump when the router sent it because a session started,
+// and that takes two things:
 //
-//	is_withdraw = 0 AND (seq, stream_seq) = min((seq, stream_seq)) OVER (
-//	  PARTITION BY <this table's identity columns>, session_id
-//	) AS is_session_dump
+//   - It is the first thing seen for its route in that session of that peer.
+//     A second announcement is a change whenever it came.
+//   - It came before the dump ended. table_dumps (deploy/clickhouse/
+//     schema.sql) says when: at the first End-of-RIB marker of that view and
+//     family, or ten minutes after the Peer Up where the router sent none.
+//
+// The second is what lets a window be asked about at all. Being first is
+// judged among the rows the window holds, so on its own it calls the first
+// change of every route in a long-lived session a dump.
+//
+// The dashboards route-churn.json and evpn-churn.json carry the same
+// expression over the same view; TestDumpCountsAgreesWithTheDashboards holds
+// the two together.
 //
 // ORDERED ON (seq, stream_seq), NEVER ON A TIMESTAMP. seq and stream_seq are
 // the collector's own monotonic counters; ts_router is whatever the router
-// claimed and ts_collector is a wall clock that can step backwards. Deciding
-// which observation of a route came first in its session is exactly the
-// question a clock must not be asked.
+// claimed and ts_collector is a wall clock that can step backwards. The one
+// clock comparison is the ten-minute fallback, where there is no marker to
+// compare a seq with and a small step of the clock does not matter.
 //
-// session_id IN THE PARTITION is what makes the answer mean anything. Without
-// it, a route re-dumped once per session across five sessions and a route
-// advertised five times inside one session are the same five rows with the
-// same one minimum -- which is the indistinguishability the whole signal
-// exists to remove.
+// session_id AND peer_session ARE IN THE PARTITION, because each new session
+// sends the table again. Without them, a route sent once in each of five
+// sessions and a route sent five times inside one look the same.
 //
 // is_withdraw = 0 IS NOT SYMMETRY. A withdrawal can be the first thing seen
-// for a route in a session (a measured archive held 246 of them in
-// route_evpn, none of them first-in-session -- which is precisely why a rule
-// without this clause LOOKS correct on that table), but nothing synthesizes a
-// withdrawal: a router re-dumping its table sends what it has, not what it
-// does not. A withdrawal is always a change.
+// for a route in a session, but a router sending its table sends what it
+// has, not what it does not. A withdrawal is always a change.
 //
 // ts_collector AND is_withdraw are selected for a SECOND consumer,
 // ChurnBuckets, which groups the same classified rows into time buckets and
 // keeps withdrawals as their own series. DumpCounts ignores both columns.
-// They live here rather than in a churn-specific copy of this template
-// because the classification expression is the thing that must not drift --
-// it is the one that shipped to route-churn.json and evpn-churn.json, and a
-// second copy is how the Go answer and the dashboards would come apart while
-// both still looked right.
 //
-// %[5]s IS THAT RULE GENERALIZED, for the two grouped consumers added after
-// those three. ChurnByPeer needs peer_ip and peer_asn; ChurnByPrefix needs
-// prefix, session_id and the rest of the unicast identity. Neither set can
-// be hard-coded here -- route_evpn has no `family` column at all, so one
-// fixed list cannot render against all three tables -- and giving each a
-// copy of the classification is the drift this comment exists to prevent.
-// So the columns vary and the expression does not. Callers pass "" when they
-// need nothing extra, and a leading comma when they do.
+// %[5]s carries the extra columns a grouped consumer reads: ChurnByPeer needs
+// peer_ip and peer_asn, ChurnByPrefix needs prefix and the rest of the
+// unicast identity. route_evpn has no family column, so one fixed list cannot
+// render against all three tables. Callers pass "" when they need nothing
+// extra, and a leading comma when they do.
 //
 // %[1]s is the database name, %[2]s the table, %[3]s that table's identity
-// columns, %[4]s the WHERE clause.
+// columns, %[4]s the WHERE clause, %[6]s the row's family.
 const dumpClassifiedSQL = `
     SELECT
         router_ip,
@@ -224,10 +211,29 @@ const dumpClassifiedSQL = `
         ts_collector,
         is_withdraw%[5]s,
         is_withdraw = 0 AND (seq, stream_seq) = min((seq, stream_seq)) OVER (
-            PARTITION BY %[3]s, session_id
+            PARTITION BY %[3]s, session_id, peer_session
+        ) AND if(
+            dump_marks[concat(toString(rib), '/', %[6]s)] > 0,
+            seq <= dump_marks[concat(toString(rib), '/', %[6]s)],
+            ts_collector <= dump_until
         ) AS is_session_dump
     FROM %[1]s.%[2]s
+    LEFT JOIN %[1]s.table_dumps
+        USING (collector_id, router_ip, peer_ip, peer_rd, session_id, peer_session)
     %[4]s`
+
+// The three classified route tables. extra is dumpClassifiedSQL's %[5]s.
+func (q *Q) classifiedUnicast(where, extra string) string {
+	return fmt.Sprintf(dumpClassifiedSQL, q.db, "route_unicast", unicastRouteIdentity, where, extra, "toString(family)")
+}
+
+func (q *Q) classifiedVPN(where, extra string) string {
+	return fmt.Sprintf(dumpClassifiedSQL, q.db, "route_vpn", vpnRouteIdentity, where, extra, "toString(family)")
+}
+
+func (q *Q) classifiedEVPN(where, extra string) string {
+	return fmt.Sprintf(dumpClassifiedSQL, q.db, "route_evpn", evpnRouteIdentity, where, extra, "'evpn'")
+}
 
 // dumpCountsSQL folds the three classified tables into one row per router.
 //
@@ -329,9 +335,9 @@ func (q *Q) DumpCounts(ctx context.Context, f CollectionFilter) (rows []RouterDu
 	where := w.clause()
 
 	stmt := fmt.Sprintf(dumpCountsSQL,
-		fmt.Sprintf(dumpClassifiedSQL, q.db, "route_unicast", unicastRouteIdentity, where, ""),
-		fmt.Sprintf(dumpClassifiedSQL, q.db, "route_vpn", vpnRouteIdentity, where, ""),
-		fmt.Sprintf(dumpClassifiedSQL, q.db, "route_evpn", evpnRouteIdentity, where, ""),
+		q.classifiedUnicast(where, ""),
+		q.classifiedVPN(where, ""),
+		q.classifiedEVPN(where, ""),
 		clampRIBLimit(f.Limit),
 	)
 
