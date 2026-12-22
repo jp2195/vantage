@@ -23,6 +23,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"time"
 
 	"github.com/nats-io/nats.go/jetstream"
@@ -145,6 +146,42 @@ func EnsureStreams(ctx context.Context, js jetstream.JetStream, o StreamOpts) er
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// KeepExisting returns o changed so that EnsureStreams takes nothing from the
+// streams that already exist: a replica count is never lowered, and a byte cap
+// o leaves unset stays what it is. It is for a daemon, which provisions on
+// every start, and whose configuration need not say what an operator has
+// since done with `vantage streams init`. kept says, per stream, which
+// configured count was not applied.
+//
+// A byte cap o does set is applied, lower or not: that is configuration.
+func KeepExisting(ctx context.Context, js jetstream.JetStream, o StreamOpts) (out StreamOpts, kept []string, err error) {
+	o.StreamReplicas = maps.Clone(o.StreamReplicas)
+	if o.StreamReplicas == nil {
+		o.StreamReplicas = map[string]int{}
+	}
+	for _, c := range buildStreamConfigs(o) {
+		s, err := js.Stream(ctx, c.Name)
+		if errors.Is(err, jetstream.ErrStreamNotFound) {
+			continue
+		}
+		if err != nil {
+			return o, nil, fmt.Errorf("natsutil: stream %s: %w", c.Name, err)
+		}
+		cur := s.CachedInfo().Config
+		if cur.Replicas > c.Replicas && c.Name != "RAW" {
+			o.StreamReplicas[c.Name] = cur.Replicas
+			kept = append(kept, fmt.Sprintf("%s: %d replicas, not %d", c.Name, cur.Replicas, c.Replicas))
+		}
+		switch {
+		case c.Name == "ROUTES" && o.RoutesMaxBytes == 0:
+			o.RoutesMaxBytes = cur.MaxBytes
+		case c.Name == "RAW" && o.RawMaxBytes == 0:
+			o.RawMaxBytes = cur.MaxBytes
+		}
+	}
+	return o, kept, nil
 }
 
 // validate rejects option values that would otherwise produce a silently

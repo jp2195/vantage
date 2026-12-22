@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/nats-io/nats.go"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
 
@@ -152,6 +153,10 @@ type Server struct {
 	// as "duplicates" of the other's.
 	lastSessionID atomic.Int64
 
+	// open counts the sessions open per router address; see trackSession.
+	openMu sync.Mutex
+	open   map[netip.Addr]int
+
 	// owed holds close-out view_lost events whose publish failed, and
 	// owedRetryInterval is how often Serve tries them again. See owed.go.
 	// owedRetryInterval is set in NewServer and may be changed by a test
@@ -187,20 +192,24 @@ func NewServer(cfg Config, pub EventPublisher, now func() time.Time) *Server {
 		trusted: trusted, trustAny: len(cfg.TrustedProxies) == 0,
 		maxConns:          maxConns,
 		Mirrors:           NewMirrorRegistry(),
+		open:              map[netip.Addr]int{},
 		owed:              newOwedLedger(maxOwedViewLost),
 		owedRetryInterval: defaultOwedRetryInterval,
 	}
 }
+
+// StartSessionsAt makes every session id at least t's, whatever the clock says.
+// The daemon passes the start its heartbeats announce (see ProcessStart). Call
+// it before Serve.
+func (s *Server) StartSessionsAt(t time.Time) { s.lastSessionID.Store(t.UnixNano() - 1) }
 
 // nextSessionID returns a collector-side session ID: now().UnixNano() unless
 // that value would not be strictly greater than the last one issued, in
 // which case it is bumped to last+1. See lastSessionID's doc comment for why
 // this matters -- sessionID is part of the JetStream dedup key, so two
 // concurrent or rapid-fire connections must never receive the same one.
-// Monotonic and collision-free within a process run; not persisted, so a
-// restart simply starts issuing fresh IDs from the current wall clock again
-// (which is the documented contract: "monotonic across restarts without
-// persistence").
+// Monotonic and collision-free within a process run. Across a restart it is
+// StartSessionsAt that keeps it so when the clock has gone back.
 func (s *Server) nextSessionID() uint64 {
 	for {
 		last := s.lastSessionID.Load()
@@ -210,6 +219,29 @@ func (s *Server) nextSessionID() uint64 {
 		}
 		if s.lastSessionID.CompareAndSwap(last, next) {
 			return uint64(next)
+		}
+	}
+}
+
+// trackSession counts a session of router's as open until the function it
+// returns is called, and reports how many others are.
+//
+// A router's address is its identity, and its newest session is its state: of
+// two open at once, only the later one's peers and routes are served, and
+// when that one ends the router reads as gone although the other is still up.
+// The older connection may only be one the router has abandoned and TCP has not
+// noticed, so neither is closed; but two that last are a deployment that
+// cannot work, and nothing else would say so.
+func (s *Server) trackSession(router netip.Addr) (others int, done func()) {
+	s.openMu.Lock()
+	defer s.openMu.Unlock()
+	others = s.open[router]
+	s.open[router]++
+	return others, func() {
+		s.openMu.Lock()
+		defer s.openMu.Unlock()
+		if s.open[router]--; s.open[router] == 0 {
+			delete(s.open, router)
 		}
 	}
 }
@@ -554,6 +586,13 @@ func (s *Server) handleConn(ctx context.Context, conn net.Conn) {
 
 	log := s.logger().With("router", routerIP.String(), "session_id", sessionID)
 	log.Info("bmp session open")
+	others, done := s.trackSession(routerIP)
+	defer done()
+	if others > 0 {
+		metricOverlappingSessions.Inc()
+		log.Warn("this address already has a BMP session open; only the newest one's peers and routes are served",
+			"others", others)
+	}
 	sink := s.newSessionSink(conn, log)
 	defer sink.done.Store(true)
 	// sess.sysName is only known once (if ever) an Initiation message
@@ -788,6 +827,15 @@ func (k *sessionSink) publishWith(ev Event, onFail func(error)) {
 		err = np.PublishNotify(ev, onFail)
 	} else {
 		err = k.s.pub.Publish(ev)
+	}
+	if err != nil && ev.Env.GetRaw() != nil && errors.Is(err, nats.ErrMaxPayload) {
+		// The router would send the same message again on its next session,
+		// and that session would end here too. A raw event is a copy kept for
+		// diagnosis: no view is wrong without it.
+		metricRawTooLarge.Inc()
+		k.log.Warn("raw BMP message is larger than NATS accepts; dropped",
+			"bytes", len(ev.Env.GetRaw().BmpMsg), "parse_error", ev.Env.GetRaw().ParseError)
+		return
 	}
 	if err != nil {
 		metricPublishErrors.Inc()

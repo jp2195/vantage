@@ -84,7 +84,8 @@ is counted as
 Either way the fix is on the NATS side: the server is unreachable, or the
 stream for that subject is missing or full. Restarting the collector
 recreates a missing stream with the partitions, replica count and limits in
-its own config. To do it by hand, run `vantage streams init` with those same
+its own config. It never lowers an existing stream's replica count, and leaves
+a byte limit its config does not set. To do it by hand, run `vantage streams init` with those same
 values: on the Helm chart's default that is `-replicas 3`, plus `-nats-ca`,
 `-nats-cert` and `-nats-key` because its NATS requires mutual TLS (see
 "Provisioning streams directly" in `docs/cli.md`). `streams init` leaves an

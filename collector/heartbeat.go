@@ -60,6 +60,36 @@ var (
 		Help: "Heartbeats that failed to publish and were dropped; the next one replaces them."})
 )
 
+// ProcessStart is the start time a collector process announces and mints its
+// session ids from, given the clock and the last beat this collector_id
+// published, or nil.
+//
+// It is now, unless the clock has gone back since that beat. The read side
+// takes the highest session id as a router's current session and drops every
+// session older than the newest process start, so a process that numbered from
+// a clock now behind its predecessor's would have its sessions ignored until
+// the clock caught up. It then starts from just past anything the predecessor
+// can have used: its last beat plus the interval to the one it did not send.
+//
+// A clock that went back by less than the time since the last beat, at most
+// BeatInterval, cannot be told from one that did not.
+func ProcessStart(now time.Time, last *vantagev1.Envelope) time.Time {
+	if last.GetBeat() == nil {
+		return now
+	}
+	beat, started := last.GetTsCollector().AsTime(), last.GetBeat().GetStartedAt().AsTime()
+	if now.After(beat) && now.After(started) {
+		return now
+	}
+	next := beat.Add(BeatInterval)
+	// The predecessor may itself have started ahead of its clock. Its ids then
+	// count up from its start by one, so a second is a billion sessions.
+	if s := started.Add(time.Second); s.After(next) {
+		next = s
+	}
+	return next.UTC()
+}
+
 // Heartbeat publishes this collector's CollectorBeat: once at startup, from
 // the caller, every BeatInterval from Run, and once more from Run whenever
 // the NATS connection comes back (see Reconnected).
