@@ -133,7 +133,8 @@ header says what else its upgrade needs. For `002-route-identity.sql` that is
 restarting every collector as well: a peer's VRF and BGP session are recorded
 from then on, and only a new BMP session replaces the rows stored without them.
 
-Apply the migrations your database needs, in order, after
+Apply the migrations your database needs, in order, and not the new
+`schema.sql` first (its views fail against an older version's tables), after
 stopping `vantage-writer` and `vantage-api` (both refuse to start against a
 version they were not built for, and mid-migration the database is
 momentarily neither version). Against any ClickHouse:
@@ -474,7 +475,7 @@ attestation. Download an archive and the checksums, then check both before
 you run it:
 
 ```
-VERSION=0.1.0 OS=linux ARCH=amd64   # OS: linux or darwin; ARCH: amd64 or arm64
+VERSION=0.2.0 OS=linux ARCH=amd64   # OS: linux or darwin; ARCH: amd64 or arm64
 curl -fsSLO https://github.com/jp2195/vantage/releases/download/v${VERSION}/vantage_${VERSION}_${OS}_${ARCH}.tar.gz
 curl -fsSLO https://github.com/jp2195/vantage/releases/download/v${VERSION}/checksums.txt
 sha256sum --check --ignore-missing checksums.txt   # macOS: shasum -a 256 --check --ignore-missing checksums.txt
@@ -525,16 +526,16 @@ certificates in place (the chart reference's
 [quick start](../deploy/helm/README.md#quick-start) walks through all three):
 
 ```
-helm install vantage oci://ghcr.io/jp2195/charts/vantage --version 0.1.0 \
+helm install vantage oci://ghcr.io/jp2195/charts/vantage --version 0.2.0 \
   --namespace vantage -f my-values.yaml --wait --wait-for-jobs --timeout 10m
 ```
 
-These docs pin `0.1.0`; use the newest version on the
+These docs pin `0.2.0`; use the newest version on the
 [Releases page](https://github.com/jp2195/vantage/releases). Every value the
 chart takes, with its default, is one command away:
 
 ```
-helm show values oci://ghcr.io/jp2195/charts/vantage --version 0.1.0
+helm show values oci://ghcr.io/jp2195/charts/vantage --version 0.2.0
 ```
 
 To run code that is not in a release, install `deploy/helm/vantage` from a
@@ -557,10 +558,10 @@ unless the artifact's digest matches an attestation signed for the `jp2195`
 account:
 
 ```
-gh attestation verify oci://ghcr.io/jp2195/vantage-collector:0.1.0 --owner jp2195
-gh attestation verify oci://ghcr.io/jp2195/vantage-writer:0.1.0 --owner jp2195
-gh attestation verify oci://ghcr.io/jp2195/vantage-api:0.1.0 --owner jp2195
-gh attestation verify oci://ghcr.io/jp2195/charts/vantage:0.1.0 --owner jp2195
+gh attestation verify oci://ghcr.io/jp2195/vantage-collector:0.2.0 --owner jp2195
+gh attestation verify oci://ghcr.io/jp2195/vantage-writer:0.2.0 --owner jp2195
+gh attestation verify oci://ghcr.io/jp2195/vantage-api:0.2.0 --owner jp2195
+gh attestation verify oci://ghcr.io/jp2195/charts/vantage:0.2.0 --owner jp2195
 ```
 
 To run code that has no published images, build and push your own:
@@ -656,7 +657,7 @@ Two ways:
 - **Bring your own**, via `deploy/nats-tls/gen-certs.sh --release <release>
   --namespace <ns>` followed by `kubectl apply -n <ns> -f nats-tls/secrets.yaml`
   (installing from the registry, download the script from the release's tag,
-  e.g. `https://raw.githubusercontent.com/jp2195/vantage/v0.1.0/deploy/nats-tls/gen-certs.sh`),
+  e.g. `https://raw.githubusercontent.com/jp2195/vantage/v0.2.0/deploy/nats-tls/gen-certs.sh`),
   then set `nats.tls.collectorSecret` / `nats.tls.writerSecret` to the
   script's output. For a release not named `vantage`, also set the
   `nats.tlsCA.secretName` and `nats.config.nats.tls.secretName` it prints;
@@ -698,8 +699,8 @@ on every sync. Use `api.existingSecret` with a Secret you manage instead.
 `deploy/clickhouse/schema.sql`, its migrations, and the AS-holder-name
 dictionary DDL to your database, via a Job that re-runs on every `helm
 upgrade`. The chart carries its own copies of those files (a chart cannot
-read outside its directory) and applies them in order: the schema, then
-each migration, then `retention.days` as the history tables' TTL (see
+read outside its directory) and applies them in order: the migrations, if the
+database is at an older version, then the schema, then `retention.days` as the history tables' TTL (see
 [Retention](#retention)), then the two dictionaries. Set it to `false` if your
 database is managed by a team that will not grant a workload chart DDL
 rights, and apply the same files yourself, in that order, before upgrading

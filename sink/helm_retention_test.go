@@ -23,8 +23,7 @@ import (
 const retentionJobTestDB = "vantage_sink_retention_job_test"
 
 // The markers job-schema.yaml puts around its retention step, so this test
-// runs that step and nothing else: the rest of the Job applies files that
-// name the `vantage` database outright.
+// runs that step and nothing else.
 const (
 	retentionBeginMarker = "# BEGIN history retention"
 	retentionEndMarker   = "# END history retention"
@@ -49,7 +48,7 @@ func TestSchemaJobRetentionStepIsIdempotent(t *testing.T) {
 	ctx := t.Context()
 	conn := chtest.Require(t, ctx, retentionJobTestDB)
 
-	image, script := renderRetentionStep(t, ctx, 30)
+	image, script := renderJobStep(t, ctx, retentionBeginMarker, retentionEndMarker, "retention.days=30")
 
 	engines := func() map[string]string {
 		t.Helper()
@@ -85,7 +84,7 @@ func TestSchemaJobRetentionStepIsIdempotent(t *testing.T) {
 			len(history), history)
 	}
 
-	first := runRetentionStep(t, ctx, image, script)
+	first := runJobStep(t, ctx, image, script, retentionJobTestDB)
 	if n := len(retentionChangeRe.FindAllString(first, -1)); n != 10 {
 		t.Fatalf("first run logged %d TTL changes, want 10:\n%s", n, first)
 	}
@@ -100,7 +99,7 @@ func TestSchemaJobRetentionStepIsIdempotent(t *testing.T) {
 		}
 	}
 
-	second := runRetentionStep(t, ctx, image, script)
+	second := runJobStep(t, ctx, image, script, retentionJobTestDB)
 	if n := len(retentionChangeRe.FindAllString(second, -1)); n != 0 {
 		t.Fatalf("second run logged %d TTL changes, want 0: a rerun must be a no-op\n%s", n, second)
 	}
@@ -121,18 +120,19 @@ func skipWithoutTool(t *testing.T, msg string) {
 	t.Skip(msg)
 }
 
-// renderRetentionStep renders job-schema.yaml with retention.days=days and
-// returns the Job's image and its retention step, cut out between the
-// markers.
-func renderRetentionStep(t *testing.T, ctx context.Context, days int) (image, script string) {
+// renderJobStep renders job-schema.yaml with the given values and returns the
+// Job's image and the part of its script between the markers.
+func renderJobStep(t *testing.T, ctx context.Context, beginMarker, endMarker string, set ...string) (image, script string) {
 	t.Helper()
-	out, err := exec.CommandContext(ctx, "helm", "template", "foo",
+	args := []string{"template", "foo",
 		filepath.Join("..", "deploy", "helm", "vantage"), "--namespace", "vantage",
 		"--set", "clickhouse.externalHost=ch", "--set", "clickhouse.auth.password=ci",
 		"--set", "nats.tls.collectorSecret=c-tls", "--set", "nats.tls.writerSecret=w-tls",
-		"--set", fmt.Sprintf("retention.days=%d", days),
-		"--show-only", "templates/job-schema.yaml",
-	).CombinedOutput()
+		"--show-only", "templates/job-schema.yaml"}
+	for _, v := range set {
+		args = append(args, "--set", v)
+	}
+	out, err := exec.CommandContext(ctx, "helm", args...).CombinedOutput()
 	if err != nil {
 		skipWithoutTool(t, fmt.Sprintf("helm could not render the chart (install helm and run "+
 			"`make chart-deps`): %v\n%s", err, out))
@@ -157,38 +157,40 @@ func renderRetentionStep(t *testing.T, ctx context.Context, days int) (image, sc
 		t.Fatalf("the rendered Job has %d containers, want 1 with one script argument", len(cs))
 	}
 	full := cs[0].Args[0]
-	begin := strings.Index(full, retentionBeginMarker)
-	end := strings.Index(full, retentionEndMarker)
+	begin := strings.Index(full, beginMarker)
+	end := strings.Index(full, endMarker)
 	if begin < 0 || end < begin {
-		t.Fatalf("the Job script has no %q ... %q block:\n%s", retentionBeginMarker, retentionEndMarker, full)
+		t.Fatalf("the Job script has no %q ... %q block:\n%s", beginMarker, endMarker, full)
 	}
 	return cs[0].Image, "set -e\n" + full[begin:end]
 }
 
-// runRetentionStep runs script in image the way the Job's pod does -- uid
-// 65532, read-only root, no capabilities -- on the host network so it
-// reaches chtest's ClickHouse, with the Job's CH_* environment aimed at
-// retentionJobTestDB. It returns the combined output and fails the test on a
-// non-zero exit.
-func runRetentionStep(t *testing.T, ctx context.Context, image, script string) string {
+// runJobStep runs script in image the way the Job's pod does -- uid 65532,
+// read-only root, no capabilities -- on the host network so it reaches
+// chtest's ClickHouse, with the Job's CH_* environment aimed at db. A mount is
+// docker's own host:container:ro. It returns the combined output and fails the
+// test on a non-zero exit.
+func runJobStep(t *testing.T, ctx context.Context, image, script, db string, mounts ...string) string {
 	t.Helper()
 	host, port, err := net.SplitHostPort(chtest.Addr())
 	if err != nil {
 		t.Fatalf("split %s: %v", chtest.Addr(), err)
 	}
-	dsn, err := url.Parse(chtest.DSN(retentionJobTestDB))
+	dsn, err := url.Parse(chtest.DSN(db))
 	if err != nil {
 		t.Fatalf("parse chtest DSN: %v", err)
 	}
 	pass, _ := dsn.User.Password()
-	cmd := exec.CommandContext(ctx, "docker", "run", "--rm", "-i",
+	args := []string{"run", "--rm", "-i",
 		"--network", "host", "--user", "65532", "--read-only",
 		"--cap-drop", "ALL", "--security-opt", "no-new-privileges",
-		"-e", "CH_HOST="+host, "-e", "CH_PORT="+port,
-		"-e", "CH_USER="+dsn.User.Username(), "-e", "CH_PASS="+pass,
-		"-e", "CH_DB="+retentionJobTestDB,
-		"--entrypoint", "/bin/sh", image, "-s",
-	)
+		"-e", "CH_HOST=" + host, "-e", "CH_PORT=" + port,
+		"-e", "CH_USER=" + dsn.User.Username(), "-e", "CH_PASS=" + pass,
+		"-e", "CH_DB=" + db, "--entrypoint", "/bin/sh"}
+	for _, m := range mounts {
+		args = append(args, "-v", m)
+	}
+	cmd := exec.CommandContext(ctx, "docker", append(args, image, "-s")...)
 	cmd.Stdin = strings.NewReader(script)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -196,7 +198,7 @@ func runRetentionStep(t *testing.T, ctx context.Context, image, script string) s
 			skipWithoutTool(t, fmt.Sprintf("docker is not installed, and it is needed to run "+
 				"the schema Job's image: %v", lookErr))
 		}
-		t.Fatalf("the retention step failed: %v\n%s", err, out)
+		t.Fatalf("the Job step failed: %v\n%s", err, out)
 	}
 	return string(out)
 }

@@ -1,13 +1,19 @@
 # Migrations
 
 One file per version step after the version 1 baseline, named
-`NNN-description.sql` and applied in lexical order after `schema.sql`:
+`NNN-description.sql` and applied in lexical order:
 `001-collector-beats.sql` moves version 1 to 2 and `002-route-identity.sql`
 version 2 to 3. Each ends with a conditional
 `INSERT INTO vantage.schema_version SELECT N WHERE (SELECT max(version) FROM vantage.schema_version) < N`,
 so applying it twice, or to a database the current `schema.sql` created,
-changes nothing. The Helm schema Job applies every file here in order after
-`schema.sql`.
+changes nothing.
+
+An existing database is moved forward by these files alone. Do not apply a
+newer `schema.sql` to it first: ClickHouse resolves the query of a
+`CREATE VIEW IF NOT EXISTS` even when the view exists, so a view of the new
+shape fails against the old tables. The Helm schema Job applies these files
+first to a database at an older version, then `schema.sql`, then these files
+again, which change nothing.
 
 ## Adding a column to a history table
 
