@@ -1317,6 +1317,14 @@ it('floors the Paths table where every header fits its column', async () => {
   expect(crampedAt(columns, floor!, { prefix: 122 })).toEqual([])
 })
 
+it('LookingGlassView counts no paths for a search that failed', async () => {
+  freshState()
+  expect((await mountSearched()).find('[data-count-paths]').exists()).toBe(true)
+  findRoutesError = new Error('timed out')
+  expect((await mountSearched()).find('[data-count-paths]').exists()).toBe(false)
+  findRoutesError = undefined
+})
+
 describe('LookingGlassView changes tab', () => {
   it('does not say nothing changed before an answer has landed', async () => {
     freshState()
@@ -1338,6 +1346,8 @@ describe('LookingGlassView changes tab', () => {
     const row = w.get('[data-history-row]')
     expect(row.text()).toContain(formatClock(row.attributes('data-ts')!))
     expect(row.text()).not.toContain(row.attributes('data-ts')!)
+    // Two collectors report one change each, and the lines were identical.
+    expect(row.text()).toContain(history.data[0].collector)
   })
 })
 

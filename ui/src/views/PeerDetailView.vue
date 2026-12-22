@@ -409,6 +409,7 @@ const endpoints = computed(() => {
 
 <template>
   <section class="screen">
+    <ScreenHeader v-if="error || isPending" :title="peerLabel(peerParam)" :eyebrow="['bgp peer', routerName]" />
     <p v-if="error" class="error" role="alert">{{ error.message }}</p>
     <!-- data-blocking, because this is THE state that hides everything
          else. Tests used to look for the word "loading" anywhere on the

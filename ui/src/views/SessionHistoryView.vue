@@ -20,7 +20,7 @@ import type { PeerEvent } from '@/api/generated'
 /** Events on screen for the chosen scope. Nothing is claimed before one
  *  exists: /v1/events refuses an unscoped request outright. */
 const counts = computed(() =>
-  scope.value
+  scope.value && walk.meta.value && !walk.error.value
     ? [{ key: 'events', label: 'Events', value: formatCount(walk.rows.value.length) }]
     : [],
 )

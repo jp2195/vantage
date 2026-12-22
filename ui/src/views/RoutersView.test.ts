@@ -261,3 +261,10 @@ it('floors the table wide enough for its fixed columns plus its percentages', ()
   }, 0)
   expect(needed).toBeLessThanOrEqual(floor!)
 })
+
+it('counts nothing until there is an answer, because "Routers 0" is a finding', () => {
+  for (const [isPending, error] of [[true, undefined], [false, new Error('timed out')]] as const) {
+    vi.mocked(useRouters).mockReturnValue({ data: ref(undefined), isPending: ref(isPending), error: ref(error) } as never)
+    expect(mount(RoutersView).find('[data-count-routers]').exists()).toBe(false)
+  }
+})

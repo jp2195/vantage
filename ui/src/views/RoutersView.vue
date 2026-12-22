@@ -42,6 +42,8 @@ const rows = computed(() => data.value?.data ?? [])
 // collector views -- so "Routers 2" above a four-row table reads as two
 // routers seen twice, not as a count that disagrees with its own table.
 const counts = computed(() => {
+  // Zero is a finding, so there is no count until there is an answer.
+  if (!data.value || error.value) return []
   const routers = bestVantageRouters(rows.value).length
   const out = [{ key: 'routers', label: 'Routers', value: formatCount(routers) }]
   if (rows.value.length > routers) {

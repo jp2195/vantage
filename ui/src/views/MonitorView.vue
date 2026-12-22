@@ -245,12 +245,12 @@ const churnPeerColumns: Column<RankedPeer>[] = [
   // 12% for the ASN: 8% of a 641px panel is 51px, which clips even 65010,
   // and a 4-byte AS is ten digits.
   { id: 'peer_asn', header: 'ASN', numeric: true, width: '12%' },
-  { id: 'peer_ip', header: 'Peer', width: '20%', mono: true },
+  { id: 'peer_ip', header: 'Peer', width: '24%', mono: true },
   { id: 'router_sysname', header: 'Router', width: '18%' },
-  { id: 'routes', header: 'Prefixes', numeric: true, width: '12%' },
+  { id: 'routes', header: 'Prefixes', numeric: true, width: '10%' },
   { id: 'changes_per_second', header: 'Archived/s', numeric: true, width: '12%' },
   { id: 'withdraw', header: 'Withdraws', numeric: true, width: '12%' },
-  { id: 'state', header: 'State', width: '14%' },
+  { id: 'state', header: 'State', width: '12%' },
 ]
 
 /**
@@ -676,11 +676,11 @@ function stepBreakdown(by: 1 | -1) {
         :min-width="WIDE_TABLE_MIN_WIDTH"
       >
         <template #cell-peer_ip="{ row }">
-          <RouterLink
+          <span class="peer-cell"><RouterLink
             class="mono link"
             :to="`/peers/${(row as RankedPeer).router_ip}/${peerId(row as RankedPeer)}`"
           >{{ peerLabel(row as RankedPeer) }}</RouterLink>
-          <RouterLink class="history" :to="historyOf(row as RankedPeer)" :title="`Session history for ${peerLabel(row as RankedPeer)}`"><svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8a6 6 0 1 0 12 0a6 6 0 1 0-12 0M8 4.8V8l2.2 1.6" /></svg><span class="sr-only">Session history</span></RouterLink>
+          <RouterLink class="history" :to="historyOf(row as RankedPeer)" :title="`Session history for ${peerLabel(row as RankedPeer)}`"><svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8a6 6 0 1 0 12 0a6 6 0 1 0-12 0M8 4.8V8l2.2 1.6" /></svg><span class="sr-only">Session history</span></RouterLink></span>
         </template>
         <template #cell-router_sysname="{ row }">
           <RouterLink class="link" :class="{ unnamed: !(row as RankedPeer).router_sysname }" :to="peersOf(row as RankedPeer)">{{
@@ -825,11 +825,11 @@ function stepBreakdown(by: 1 | -1) {
         :min-width="PANEL_TABLE_MIN_WIDTH"
       >
         <template #cell-peer_ip="{ row }">
-          <RouterLink
+          <span class="peer-cell"><RouterLink
             class="mono link"
             :to="`/peers/${(row as PeerLocRib).router_ip}/${peerId(row as PeerLocRib)}`"
           >{{ peerLabel(row as PeerLocRib) }}</RouterLink>
-          <RouterLink class="history" :to="historyOf(row as PeerLocRib)" :title="`Session history for ${peerLabel(row as PeerLocRib)}`"><svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8a6 6 0 1 0 12 0a6 6 0 1 0-12 0M8 4.8V8l2.2 1.6" /></svg><span class="sr-only">Session history</span></RouterLink>
+          <RouterLink class="history" :to="historyOf(row as PeerLocRib)" :title="`Session history for ${peerLabel(row as PeerLocRib)}`"><svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 8a6 6 0 1 0 12 0a6 6 0 1 0-12 0M8 4.8V8l2.2 1.6" /></svg><span class="sr-only">Session history</span></RouterLink></span>
         </template>
         <template #cell-reported="{ row }">
           <span v-if="!(row as PeerLocRib).has_stat" data-no-stat>no stat</span>
@@ -969,8 +969,12 @@ h2 { margin: 0; font: 600 var(--text-body) var(--font-ui); color: var(--ink); }
 /* An icon, not the word: after a long IPv6 peer, "history" was the part
    the column cut off. The name is still there for a screen reader and on
    hover. */
+/* The address gives way, not the button after it. */
+.peer-cell { display: flex; align-items: center; }
+.peer-cell > .link { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .history {
-  display: inline-grid; place-items: center; width: 26px; height: 26px; margin-left: 4px;
+  flex: none;
+  display: inline-grid; place-items: center; width: 26px; height: 26px; padding: 0; margin: -4px 0 -4px 6px;
   vertical-align: middle; border-radius: var(--radius-sm); color: var(--muted);
 }
 .history:hover { color: var(--link); background: var(--surface-2); }

@@ -97,8 +97,8 @@ const columns: Column<PeerRow>[] = [
   // as 2001:7f8:1::a500:6939:1, at the floor below, and more above it. Router
   // is next, for a sysName. Every other column is at least as wide as its
   // header and its widest value there.
-  { id: 'peer_ip', header: 'Peer', width: '17.5%', sortable: true },
-  { id: 'router_ip', header: 'Router', width: '13.5%', sortable: true, sortValue: (r) => routerName(r.router_ip) },
+  { id: 'peer_ip', header: 'Peer', width: '18%', sortable: true },
+  { id: 'router_ip', header: 'Router', width: '12.5%', sortable: true, sortValue: (r) => routerName(r.router_ip) },
   { id: 'collector', header: 'Collector', width: '9%', sortable: true },
   { id: 'rib', header: 'RIB', width: '6.5%', sortable: true },
   // Not `numeric`: once a holder name is beside it, the cell holds more
@@ -106,7 +106,7 @@ const columns: Column<PeerRow>[] = [
   // for a name. Widened accordingly -- 92px fit a bare ASN, not "LEVEL3 -
   // Level 3 Parent, LLC" beside one. The name wraps; the ten digits of the
   // longest ASN do not, and need 109px.
-  { id: 'asn', header: 'ASN', width: '9.5%', sortable: true, wrap: true },
+  { id: 'asn', header: 'ASN', width: '10%', sortable: true, wrap: true },
   // The widest pill, "view lost", needs 95px; the dumping chip wraps below it,
   // which is why this cell is allowed to wrap when no other row is.
   { id: 'state', header: 'State', width: '8.5%', sortable: true, wrap: true, sortValue: (r) => STATE_ORDER[r.state] },
@@ -140,11 +140,11 @@ const columns: Column<PeerRow>[] = [
 // Percentages alone shrink every column with the screen: on a 390px phone
 // the columns came out 22-40px wide, nine of ten headers were cut off and
 // every state pill was clipped. The column that needs the widest table is
-// Peer, 202px at 17.5%, which needs 1155px; Up since's 164px at 14% needs
-// 1172px. Rows are one line (DataTable), so a column too narrow for its value
-// ellipsizes rather than wrapping the row, and a narrower screen scrolls the
-// table inside its own card.
-const PEERS_MIN_WIDTH = '1175px'
+// Peer, 202px at 18%, which needs 1123px. The floor is a little over that and
+// still under the 1134px card of a 1440px screen. Rows are one line
+// (DataTable), so a column too narrow for its value ellipsizes rather than
+// wrapping the row, and a narrower screen scrolls the table inside its card.
+const PEERS_MIN_WIDTH = '1130px'
 
 // Same three the other windowed screens offer, and the same reason: every
 // /v1/collection/* endpoint refuses a window past the daemon's
@@ -337,7 +337,7 @@ function holderName(asn: number): string | undefined {
  */
 const counts = computed(() => {
   const all = data.value?.data
-  if (!all) return []
+  if (!all || error.value) return []
   const peers = new Set(all.map((p) => `${p.router_ip}|${peerId(p)}`)).size
   const out = [{ key: 'peers', label: 'Peers', value: formatCount(peers) }]
   if (all.length > peers) out.push({ key: 'views', label: 'Views', value: formatCount(all.length) })

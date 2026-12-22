@@ -65,6 +65,8 @@ const rows = computed<PeerEvent[]>(() => walk.data.value?.data ?? [])
 /** Events loaded, plus the matched total when the answer carried one --
  *  omitted, never zeroed, when it did not. */
 const counts = computed(() => {
+  // Zero is a finding, so there is no count until there is an answer.
+  if (!walk.data.value || walk.error.value) return []
   const out = [{ key: 'events', label: 'Events', value: formatCount(rows.value.length) }]
   const total = walk.data.value?.meta?.total_matched
   if (total !== null && total !== undefined) {

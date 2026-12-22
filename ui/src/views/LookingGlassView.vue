@@ -657,7 +657,7 @@ function compareSeq(a: string, b: string): number {
     <ScreenHeader
       title="Looking glass"
       :eyebrow="['who sees this', mode]"
-      :counts="filters ? counts : undefined"
+      :counts="filters && data && !error ? counts : undefined"
     />
 
     <!-- The question across the top, the rows under it. The rail holds the
@@ -916,7 +916,7 @@ function compareSeq(a: string, b: string): number {
             <!-- Who reported it. Two peers carry independent seq sequences
                  for the same prefix, so a line without them can be two
                  different events rendered identically. -->
-            <span class="mono via">{{ e.router_ip }} · {{ peerLabel(e) }}</span>
+            <span class="mono via">{{ e.router_ip }} · {{ peerLabel(e) }} · {{ e.collector }}</span>
             <span class="mono path">{{ e.as_path.join(' ') }}</span>
             <!-- The collector clock is what ordered this list; the router's
                  own timestamp is shown because it is real, not because it

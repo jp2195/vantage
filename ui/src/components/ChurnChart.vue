@@ -215,7 +215,8 @@ const ticks = computed(() => {
     // display, against a ~32px label centered on its tick and a ~25px
     // right-aligned one -- so the two clear each other with room left.
     if (x > 94) continue
-    out.push({ key: String(t), label: tickLabel(t), x, align: x < 6 ? 'start' : 'middle' })
+    // On a phone the panel is about 270px and the two need 14% between them.
+    out.push({ key: String(t), label: tickLabel(t), x, align: x < 6 ? 'start' : x > 86 ? 'middle crowded' : 'middle' })
   }
   out.push({ key: 'now', label: 'now', x: 100, align: 'end' })
   return out
@@ -359,6 +360,7 @@ function describe(b: ChurnBucket): string {
    panel. */
 .tick.middle { transform: translateX(-50%); }
 .tick.end { transform: translateX(-100%); }
+@media (max-width: 600px) { .tick.crowded { display: none; } }
 .empty {
   margin: 0; min-height: 160px; box-sizing: border-box;
   display: flex; flex-direction: column; gap: 4px; align-items: center; justify-content: center; text-align: center;

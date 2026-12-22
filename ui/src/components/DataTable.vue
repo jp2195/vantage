@@ -395,6 +395,8 @@ td {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 td.wraps { white-space: normal; }
+/* A link's own line is 17px; the padding makes it a target without moving it. */
+td :deep(:where(a:not(.btn))) { padding-block: 4px; }
 /* 14px between columns, 18px at the card's edges: the outer inset lines the
    table up with the toolbar and footer above and below it, and the tighter
    gutter inside is what lets a ten-column table such as Peers hold its

@@ -736,6 +736,8 @@ h1 { margin: 0; font: 600 var(--text-page) var(--font-ui); color: var(--ink); }
    where the pane is wider than its content. */
 .pane { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; border: 1px solid var(--line); border-radius: var(--radius-lg); background-color: var(--surface); padding: 14px 16px; overflow-x: auto; }
 .canvas { flex: 1; min-width: 500px; }
+/* The floor is the graph's. A sentence in its place wraps to the screen. */
+.canvas:has(> .empty) { min-width: 0; }
 .rail { width: 300px; flex: none; border-left: 1px solid var(--divider); padding-left: 16px; }
 .rail h2 { margin: 0 0 4px; font: 600 13px var(--font-data); color: var(--ink); }
 .rail .holder { margin: 0 0 8px; color: var(--muted); font: 400 var(--text-sm) var(--font-ui); }

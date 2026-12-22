@@ -538,3 +538,8 @@ it("sizes the router table's columns for a full address at the floor", () => {
   expect(widths.reduce((n, x) => n + parseFloat(x), 0)).toBe(100)
   expect(crampedAt(columns, floor!, { sysname: 79, ip: 98, peers_up: 71 })).toEqual([])
 })
+
+it('counts no collectors until there is an answer', () => {
+  collectorsRef.value = undefined
+  expect(mount(CollectorsView).find('[data-count-collectors]').exists()).toBe(false)
+})

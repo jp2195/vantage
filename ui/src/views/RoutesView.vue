@@ -189,7 +189,7 @@ const counts = computed(() => {
 
 <template>
   <section class="screen">
-    <ScreenHeader title="Routes" :eyebrow="eyebrow" :counts="scope ? counts : undefined" />
+    <ScreenHeader title="Routes" :eyebrow="eyebrow" :counts="scope && walk.meta.value && !walk.error.value ? counts : undefined" />
 
     <!-- The filter row is a band, not a bare row of controls: its own
          --surface-2 with a hairline under it, so the question is visibly
