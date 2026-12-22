@@ -1,4 +1,5 @@
 <script setup lang="ts" generic="T extends Record<string, unknown>">
+import { vScrollable } from '@/lib/scrollable'
 import { computed, ref } from 'vue'
 import type { Meta } from '@/api/generated'
 import ResultMeta from './ResultMeta.vue'
@@ -279,7 +280,7 @@ function titleIfTruncated(e: MouseEvent) {
       <span v-if="emptyHint">{{ emptyHint }}</span>
     </p>
 
-    <div v-else class="scroll">
+    <div v-else v-scrollable class="scroll">
     <table :style="minWidth ? { minWidth } : undefined">
       <!-- The declared widths. `table-layout: fixed` below is what makes
            them binding: without it a long cell value still stretches its
@@ -303,7 +304,7 @@ function titleIfTruncated(e: MouseEvent) {
                the property that turns a renamed field into a compile error,
                and columnGuard reads the same array to catch a column claiming
                a metric the API never measured. An action is neither. -->
-          <th v-if="$slots.actions" aria-label="row actions"></th>
+          <th v-if="$slots.actions" class="actions"><span class="sr-only">Actions</span></th>
         </tr>
       </thead>
       <tbody @mouseover="titleIfTruncated">
@@ -358,9 +359,10 @@ function titleIfTruncated(e: MouseEvent) {
   display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3);
   padding: 10px 18px; border-bottom: 1px solid var(--line);
 }
-/* A sortable header is a button that looks like the label it replaces. */
+/* A sortable header is a button that looks like the label it replaces. It
+   takes the header's whole height: the label alone is a 13px target. */
 .sort {
-  all: unset; box-sizing: border-box; cursor: pointer;
+  all: unset; box-sizing: border-box; cursor: pointer; margin-block: -7px; min-height: 28px;
   display: inline-flex; align-items: center; gap: 5px;
   font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit;
 }
@@ -400,7 +402,11 @@ td.wraps { white-space: normal; }
 th:first-child, td:first-child { padding-left: 18px; }
 th:last-child, td:last-child { padding-right: 18px; }
 tbody tr:hover td { background: var(--surface-2); }
-.actions { text-align: right; overflow: visible; }
+/* Pinned to the card's edge: on a table wider than its card, the one thing a
+   row can do was the part scrolled out of sight. */
+.actions { position: sticky; right: 0; text-align: right; overflow: visible; background: var(--surface); }
+th.actions { background: var(--surface-2); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 tbody tr:last-child td { border-bottom: 0; }
 .num { text-align: right; font-variant-numeric: tabular-nums; }
 .error { margin: 0; padding: 14px 16px; color: var(--bad-2); background: var(--bad-tint); font: 400 var(--text-body) var(--font-ui); }

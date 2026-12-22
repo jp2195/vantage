@@ -234,7 +234,7 @@ describe('LookingGlassView', () => {
     await w.find('[data-tab="grouped"]').trigger('click')
 
     // One route reachable one way, observed twice.
-    const heading = w.find('.group h3')
+    const heading = w.find('.group h2')
     expect(heading.exists()).toBe(true)
     expect(heading.find('.count').text()).toBe('1')
 

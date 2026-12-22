@@ -970,7 +970,7 @@ h2 { margin: 0; font: 600 var(--text-body) var(--font-ui); color: var(--ink); }
    the column cut off. The name is still there for a screen reader and on
    hover. */
 .history {
-  display: inline-grid; place-items: center; width: 22px; height: 22px; margin-left: 4px;
+  display: inline-grid; place-items: center; width: 26px; height: 26px; margin-left: 4px;
   vertical-align: middle; border-radius: var(--radius-sm); color: var(--muted);
 }
 .history:hover { color: var(--link); background: var(--surface-2); }

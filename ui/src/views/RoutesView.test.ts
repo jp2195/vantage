@@ -638,6 +638,20 @@ describe('RoutesView', () => {
     for (const c of rib.data[0].large_communities) expect(cell.text()).not.toContain(c)
   })
 
+  it('marks an attribute the route does not carry, and shows a zero as a zero', async () => {
+    scopeChosen = true
+    restarted = false
+    peersFixture = peers
+    routersFixture = routers
+    ribRows = [{ ...rib.data[0], local_pref: null, med: 0, origin_asn: null }]
+    const w = mountRoutes()
+    await chooseScope(w)
+    await nextTick()
+    const cells = w.findAll('tbody tr')[0].findAll('td').map((c) => c.text())
+    const at = (header: string) => cells[w.findAll('th').map((h) => h.text()).indexOf(header)]
+    expect([at('LocalPref'), at('MED'), at('Origin')]).toEqual(['—', '0', '—'])
+  })
+
   it("opens the Looking glass on a row's own prefix from its Detail link", async () => {
     scopeChosen = true
     restarted = false

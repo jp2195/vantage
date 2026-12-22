@@ -796,7 +796,7 @@ function compareSeq(a: string, b: string): number {
                router this heading is deliberately smaller than the number
                of lines under it -- which is why each line names its
                collector rather than repeating itself verbatim. -->
-          <h3 class="mono">AS {{ upstream }} <span class="count">{{ paths }}</span></h3>
+          <h2 class="mono">AS {{ upstream }} <span class="count">{{ paths }}</span></h2>
           <ul>
             <li v-for="r in rows" :key="rowKey(r)" class="mono">
               {{ r.prefix }}
@@ -966,7 +966,7 @@ function compareSeq(a: string, b: string): number {
 .query label { font: 400 var(--text-sm) var(--font-ui); color: var(--muted); display: flex; gap: 5px; align-items: center; }
 .groups, .diff, .topology { border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); padding: 14px 16px; }
 .topology { display: flex; flex-direction: column; gap: 10px; }
-.group h3 { margin: 10px 0 4px; font: 600 12px var(--font-data); color: var(--ink-2); }
+.group h2 { margin: 10px 0 4px; font: 600 12px var(--font-data); color: var(--ink-2); }
 .count { color: var(--muted); font-weight: 400; }
 .group ul, .events { list-style: none; margin: 0; padding: 0; font-size: 11.5px; }
 .group li { padding: 2px 0; }

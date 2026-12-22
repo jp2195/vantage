@@ -259,6 +259,10 @@ const counts = computed(() => {
                unknown into complete. -->
           <DumpStateMark :state="(row as UnicastRoute).dump_state" />
         </template>
+        <!-- A dash, as in every other table: a blank cell looks like one that
+             failed to draw. Zero is a real value for both and shows as 0. -->
+        <template #cell-local_pref="{ row }">{{ (row as UnicastRoute).local_pref ?? '—' }}</template>
+        <template #cell-med="{ row }">{{ (row as UnicastRoute).med ?? '—' }}</template>
         <template #cell-communities="{ row }">
           <span class="mono communities" data-communities>{{
             (row as UnicastRoute).communities.join(' ') || '—'
@@ -268,6 +272,7 @@ const counts = computed(() => {
           <span v-if="(row as UnicastRoute).origin_asn !== null" class="mono">{{
             (row as UnicastRoute).origin_asn
           }}</span>
+          <span v-else>—</span>
           <!-- The WHOLE registered-holder line, never split on " - ". Absent
                for two different reasons a row does not need to tell apart --
                unlisted, or no dataset loaded -- the screen-wide note above

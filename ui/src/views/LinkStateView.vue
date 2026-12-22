@@ -1,4 +1,5 @@
 <script lang="ts">
+import { vScrollable } from '@/lib/scrollable'
 import type { Column } from '@/components/DataTable.vue'
 import type { LsPrefix } from '@/api/generated'
 
@@ -818,7 +819,7 @@ function select(nodeKey: string) {
             </p>
           </AboutThis>
 
-          <div class="pane">
+          <div v-scrollable class="pane scroll-shade">
             <div class="canvas">
               <!-- One graph per topology, each with its own caption naming
                    the protocol and area it draws; see `topologies`. -->
@@ -1042,7 +1043,7 @@ h1 { margin: 0; font: 600 var(--text-page) var(--font-ui); color: var(--ink); }
    thing a wide table does inside its card -- instead of pushing the whole
    page 174px sideways at a 390px viewport. It never scrolls on a desktop,
    where the pane is wider than its content. */
-.pane { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); padding: 14px 16px; overflow-x: auto; }
+.pane { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; border: 1px solid var(--line); border-radius: var(--radius-lg); background-color: var(--surface); padding: 14px 16px; overflow-x: auto; }
 .canvas { flex: 1; min-width: 500px; }
 /* Stacked topologies, each set off from the next by a rule and room. */
 .topology + .topology { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--line); }

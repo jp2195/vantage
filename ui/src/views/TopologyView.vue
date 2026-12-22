@@ -17,6 +17,8 @@ import {
   indexAsNames,
   resolveAsName,
 } from '@/lib/asname'
+import { rolesText } from '@/lib/asRoles'
+import { vScrollable } from '@/lib/scrollable'
 import { trimGraph } from '@/lib/trimGraph'
 import type { Graph, TopologyFanout } from '@/api/generated'
 
@@ -557,7 +559,7 @@ watch(family, () => {
           {{ asNamesTruncNotice }}
         </p>
 
-        <div class="pane">
+        <div v-scrollable class="pane scroll-shade">
           <div class="canvas">
             <PathGraph
               v-if="drawn && !emptyFamily && !emptyTrim"
@@ -607,7 +609,7 @@ watch(family, () => {
               <dl class="fields">
                 <div class="field">
                   <dt data-node-field="roles">Roles</dt>
-                  <dd>{{ selected.roles.join(' · ') }}</dd>
+                  <dd>{{ rolesText(selected.roles) }}</dd>
                 </div>
                 <div class="field">
                   <dt data-node-field="routes">Paths through it</dt>
@@ -732,7 +734,7 @@ h1 { margin: 0; font: 600 var(--text-page) var(--font-ui); color: var(--ink); }
    thing a wide table does inside its card -- instead of pushing the whole
    page 174px sideways at a 390px viewport. It never scrolls on a desktop,
    where the pane is wider than its content. */
-.pane { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); padding: 14px 16px; overflow-x: auto; }
+.pane { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; border: 1px solid var(--line); border-radius: var(--radius-lg); background-color: var(--surface); padding: 14px 16px; overflow-x: auto; }
 .canvas { flex: 1; min-width: 500px; }
 .rail { width: 300px; flex: none; border-left: 1px solid var(--divider); padding-left: 16px; }
 .rail h2 { margin: 0 0 4px; font: 600 13px var(--font-data); color: var(--ink); }
