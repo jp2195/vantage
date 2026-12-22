@@ -63,6 +63,12 @@ var (
 		Name: "vantage_collector_sessions_aborted_total", Help: "BMP sessions closed because an event could not be published."})
 	metricSessions = promauto.NewGauge(prometheus.GaugeOpts{
 		Name: "vantage_collector_sessions_active", Help: "Open BMP sessions."})
+	// metricOverlappingSessions counts sessions opened while another from the
+	// same router address was open. See Server.trackSession.
+	metricOverlappingSessions = promauto.NewCounter(prometheus.CounterOpts{
+		Name: "vantage_collector_overlapping_sessions_total", Help: "BMP sessions opened while the same router address already had one."})
+	metricRawTooLarge = promauto.NewCounter(prometheus.CounterOpts{
+		Name: "vantage_collector_raw_too_large_total", Help: "Raw BMP messages dropped because NATS does not accept a message that large."})
 	metricMirrorActive = promauto.NewGauge(prometheus.GaugeOpts{
 		Name: "vantage_collector_mirror_active", Help: "Routers currently being mirrored into the raw stream."})
 	metricMirrorMessages = promauto.NewCounter(prometheus.CounterOpts{

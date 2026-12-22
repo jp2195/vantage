@@ -78,6 +78,20 @@ router or collector" in `docs/operating.md`). After a hard kill, where the
 collector never gets to emit its view-lost events, its peers stay recorded `up`
 and its routes keep being served as current state.
 
+**One BMP session per router address.** A router is the address it connects
+from, and its newest session is its state. Two connections from one address at
+once — a router with two BMP servers configured that both lead here, or two
+routers behind one NAT — show only the later one, and nothing once that one
+ends. The collector keeps both open, since the older may only be one the router
+has abandoned, but logs a warning and counts
+`vantage_collector_overlapping_sessions_total`. Give each router an address of
+its own, or put the PROXY protocol in front (`proxy_protocol: required`).
+
+**Session ids do not go backward.** They are the collector's clock, and the read
+side takes the highest as current. A collector whose clock is behind its own
+last heartbeat when it starts numbers its sessions from after that heartbeat
+instead, and logs that it did.
+
 The `os.Hostname()` default is stable on a VM, a laptop, and a Kubernetes
 StatefulSet pod, and is **not** stable under a Kubernetes Deployment, ECS,
 Nomad, or anything else that names a replacement differently from what it
@@ -250,10 +264,12 @@ cannot honestly say them:**
 Vantage started on 2026-07-27 as a ground-up rebuild of the OpenBMP
 ecosystem in Go, with no wire compatibility kept: BMP in, protobuf
 envelopes on NATS JetStream, an archive in ClickHouse, and Grafana on top.
-The first designs had no custom UI at all. The design envelope was set on
-day one and has held since: the same architecture scales from a one-node
-lab to thousands of BMP sessions by config alone, never by changing
-subjects, schema or service code. The decisions that shaped what exists
+The first designs had no custom UI at all. The design target was set on
+day one: from a one-node lab to thousands of BMP sessions without changing
+subjects, schema or service code. Collectors and writers are added by
+configuration, but every row still goes to one ClickHouse, which takes more
+hardware rather than more of it, and nothing here has been load-tested with
+thousands of sessions; `docs/measurements.md` says what has been measured. The decisions that shaped what exists
 now, in order:
 
 - **Decode before storing (2026-07-31).** The first collector passed every

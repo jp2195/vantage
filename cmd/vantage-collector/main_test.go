@@ -68,6 +68,7 @@ import (
 	"github.com/jp2195/vantage/bmp"
 	"github.com/jp2195/vantage/bmp/bmptest"
 	"github.com/jp2195/vantage/collector"
+	"github.com/jp2195/vantage/natsutil"
 	vantagev1 "github.com/jp2195/vantage/schema/vantage/v1"
 	"github.com/jp2195/vantage/subjects"
 )
@@ -354,6 +355,60 @@ func TestRunBeatsBeforeItServesAndBelowEverySession(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("run did not return after context cancellation")
+	}
+}
+
+// TestRunAfterTheClockWentBack: the collector finds its predecessor's last
+// heartbeat, an hour ahead of the clock, and both the start it announces and
+// the sessions it opens come after it. It also sends one message larger than
+// NATS accepts, which must cost the session nothing.
+func TestRunAfterTheClockWentBack(t *testing.T) {
+	nc, js := natstest.RunJSConn(t)
+	listenAddr := freeAddr(t)
+	cfgPath, _ := writeConfig(t, nc.ConnectedUrl(), listenAddr)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if err := natsutil.EnsureStreams(ctx, js, natsutil.StreamOpts{Replicas: 1, LSReplicas: 1,
+		RoutesMaxBytes: 64 << 20, RawMaxBytes: 64 << 20}); err != nil {
+		t.Fatal(err)
+	}
+	ahead := time.Now().Add(time.Hour)
+	if err := collector.NewHeartbeat("test-collector", ahead.Add(-time.Minute), natsutil.NewPublisher(js),
+		func() time.Time { return ahead }).Beat(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	errCh := make(chan error, 1)
+	go func() { errCh <- run(ctx, cfgPath) }()
+	conn := dialWithRetry(t, listenAddr, 10*time.Second)
+	defer conn.Close()
+	beat := waitForStreamPayload(t, js, "STATS", func(e *vantagev1.Envelope) bool {
+		return e.GetBeat() != nil && e.GetTsCollector().AsTime().Before(ahead.Add(-time.Minute))
+	}, 5*time.Second)
+	started := beat.GetBeat().GetStartedAt().AsTime()
+	if !started.After(ahead) {
+		t.Errorf("announced start %v, want after the last heartbeat, %v", started, ahead)
+	}
+
+	ph, caps := testPeer()
+	size := bmp.MaxMsgLen - bmp.HeaderLen
+	for _, raw := range [][]byte{
+		bmptest.Init("test-r1", "Cisco IOS XR Software, Version 7.9.2"),
+		append(bmp.AppendHeader(nil, bmp.TypeRouteMirroring, size), make([]byte, size)...),
+		bmptest.PeerUp(ph, netip.MustParseAddr("10.0.0.1"), 179, 33001, caps, caps, 65000, ph.AS),
+	} {
+		if _, err := conn.Write(raw); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pe := waitForStreamPayload(t, js, "PEER",
+		func(e *vantagev1.Envelope) bool { return e.GetPeerEvent() != nil }, 10*time.Second)
+	if sid := pe.GetSessionId(); sid < uint64(started.UnixNano()) {
+		t.Errorf("session %d is before the announced start %d", sid, started.UnixNano())
+	}
+	cancel()
+	if err := <-errCh; err != nil {
+		t.Fatal(err)
 	}
 }
 

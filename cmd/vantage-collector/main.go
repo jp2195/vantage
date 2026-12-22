@@ -19,6 +19,7 @@ import (
 
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/jp2195/netkit/buildinfo"
 	"github.com/jp2195/netkit/health"
@@ -26,6 +27,8 @@ import (
 	netkitnats "github.com/jp2195/netkit/natsutil"
 	"github.com/jp2195/vantage/collector"
 	"github.com/jp2195/vantage/natsutil"
+	vantagev1 "github.com/jp2195/vantage/schema/vantage/v1"
+	"github.com/jp2195/vantage/subjects"
 )
 
 // publishAsyncTimeout bounds how long a single PublishAsync future is allowed
@@ -125,6 +128,27 @@ func main() {
 	}
 }
 
+// lastBeat is the newest heartbeat the STATS stream holds from collectorID, or
+// nil.
+func lastBeat(ctx context.Context, js jetstream.JetStream, collectorID string) (*vantagev1.Envelope, error) {
+	s, err := js.Stream(ctx, "STATS")
+	if err != nil {
+		return nil, fmt.Errorf("last heartbeat: %w", err)
+	}
+	m, err := s.GetLastMsgForSubject(ctx, subjects.Beat(collectorID))
+	if errors.Is(err, jetstream.ErrMsgNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("last heartbeat: %w", err)
+	}
+	env := &vantagev1.Envelope{}
+	if err := proto.Unmarshal(m.Data, env); err != nil {
+		return nil, fmt.Errorf("last heartbeat: %w", err)
+	}
+	return env, nil
+}
+
 // run is main's testable seam: it takes ctx rather than constructing its own
 // via signal.NotifyContext, so main_test.go can drive its lifecycle (start,
 // feed traffic, cancel, assert) deterministically instead of sending real OS
@@ -167,14 +191,33 @@ func run(ctx context.Context, cfgPath string) error {
 	if err != nil {
 		return fmt.Errorf("jetstream: %w", err)
 	}
-	if err := natsutil.EnsureStreams(ctx, js, natsutil.StreamOpts{
+	opts, kept, err := natsutil.KeepExisting(ctx, js, natsutil.StreamOpts{
 		Partitions:     cfg.Streams.Partitions,
 		Replicas:       cfg.Streams.Replicas,
 		LSReplicas:     cfg.Streams.LSReplicas,
 		RoutesMaxBytes: cfg.Streams.RoutesMaxBytes,
 		RawMaxBytes:    cfg.Streams.RawMaxBytes,
-	}); err != nil {
+	})
+	if err != nil {
 		return fmt.Errorf("ensure streams: %w", err)
+	}
+	if len(kept) > 0 {
+		slog.Warn("streams have more replicas than this configuration asks for; keeping them "+
+			"(vantage streams init -allow-lower-replicas lowers them)", "streams", kept)
+	}
+	if err := natsutil.EnsureStreams(ctx, js, opts); err != nil {
+		return fmt.Errorf("ensure streams: %w", err)
+	}
+	last, err := lastBeat(ctx, js, cfg.CollectorID)
+	if err != nil {
+		return err
+	}
+	// The start the heartbeats announce and the session ids count from. It is
+	// started, except after the clock went back.
+	epoch := collector.ProcessStart(started, last)
+	if !epoch.Equal(started) {
+		slog.Warn("the clock is behind this collector's last heartbeat; numbering sessions from after it",
+			"now", started, "last_heartbeat", last.GetTsCollector().AsTime(), "sessions_from", epoch)
 	}
 
 	// Ready means publishes can reach NATS. A collector with NATS down
@@ -255,6 +298,7 @@ func run(ctx context.Context, cfgPath string) error {
 	}
 
 	srv := collector.NewServer(cfg, pub, time.Now)
+	srv.StartSessionsAt(epoch)
 
 	// The admin API runs on its own listener, not the metrics one: arming a
 	// mirror is a real capability (it copies another router's BMP traffic
@@ -280,12 +324,11 @@ func run(ctx context.Context, cfgPath string) error {
 	}()
 
 	// The first beat goes out before Serve accepts a session, so a restarted
-	// collector's epoch is visible as soon as the new process is. started was
-	// captured at the top of run, before anything that mints a session id, so
-	// every session this process opens has an id at or above it -- which is
-	// what the read side's epoch rule relies on. A first beat that fails is
+	// collector's epoch is visible as soon as the new process is. Every session
+	// this process opens has an id at or above epoch (StartSessionsAt), which
+	// is what the read side's epoch rule relies on. A first beat that fails is
 	// dropped like any other; the next is BeatInterval away.
-	hb := collector.NewHeartbeat(cfg.CollectorID, started, pub, time.Now)
+	hb := collector.NewHeartbeat(cfg.CollectorID, epoch, pub, time.Now)
 	// A beat attempted while the client is still reconnecting is dropped, so
 	// the connection's return asks for one at once rather than at the next
 	// tick. It is set before the first beat so a reconnect from here on is
