@@ -47,6 +47,8 @@ let churnFixture:
     }
   | undefined
 let churnPending = false
+/** The routers' names, which /v1/peers does not carry. */
+let routerNames: { ip: string; sysname: string }[] = []
 let churnErr: Error | undefined
 let capturedSince: Ref<string> | undefined
 let capturedCollectors: Ref<string[]> | undefined
@@ -87,6 +89,7 @@ vi.mock('@/api/queries', () => ({
       error: ref(err),
     }
   },
+  useRouters: () => ({ data: ref({ data: routerNames }), isPending: ref(false), error: ref(undefined) }),
   useAsNames: () => ({
     data: ref(asNamesFixture),
     isPending: ref(false),
@@ -1037,5 +1040,51 @@ describe('PeersView filter', () => {
     expect(w.find('[data-filtered-empty]').text()).toMatch(/filter/)
     // The answer itself was complete: the filter, not the network, emptied it.
     expect(w.text()).not.toMatch(/no rows matched/i)
+  })
+})
+
+describe('PeersView, routers and collectors', () => {
+  const [a] = peersDown.data
+  beforeEach(() => {
+    route.query = {}
+    err = undefined
+    pending = false
+    loading = false
+    churnFixture = undefined
+    fixture = peersDown
+    routerNames = [{ ip: a.router_ip, sysname: 'xr-pe1' }]
+    return () => {
+      routerNames = []
+    }
+  })
+
+  it("shows a router's name, with its address in the title", () => {
+    const cell = mountPeers().findAll('[data-router]')[0]
+    expect(cell.text()).toBe('xr-pe1')
+    expect(cell.attributes('title')).toBe(`xr-pe1 (${a.router_ip})`)
+  })
+
+  it('filters by the name and still by the address', async () => {
+    const w = mountPeers()
+    const want = peersDown.data.filter((p) => p.router_ip === a.router_ip).length
+    for (const typed of ['XR-PE1', a.router_ip]) {
+      await w.get('[data-peer-filter]').setValue(typed)
+      expect(w.findAll('tbody tr')).toHaveLength(want)
+    }
+  })
+
+  it('counts a peer two collectors watch as one peer, and says there are more views', () => {
+    fixture = { ...peersDown, data: [a, { ...a, collector: 'coll-b' }] }
+    const w = mountPeers()
+    expect(w.get('[data-count-peers]').text()).toMatch(/1$/)
+    expect(w.get('[data-count-views]').text()).toMatch(/2$/)
+  })
+
+  it('shows one count where every peer has one view, and none before an answer', () => {
+    fixture = { ...peersDown, data: [a] }
+    expect(mountPeers().find('[data-count-views]').exists()).toBe(false)
+    fixture = undefined
+    pending = true
+    expect(mountPeers().find('[data-count-peers]').exists()).toBe(false)
   })
 })

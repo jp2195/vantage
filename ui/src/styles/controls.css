@@ -237,3 +237,18 @@ code {
   align-content: start;
   min-width: 0;
 }
+
+/* A shade at whichever edge of a sideways-scrolling box cuts content off, and
+   none where it fits: a graph cut at a phone's edge looked like the whole of
+   it. DataTable draws its own the same way. */
+.scroll-shade {
+  background-image:
+    linear-gradient(to right, var(--surface) 30%, transparent),
+    linear-gradient(to left, var(--surface) 30%, transparent),
+    radial-gradient(farthest-side at 0 50%, var(--scroll-shade), transparent),
+    radial-gradient(farthest-side at 100% 50%, var(--scroll-shade), transparent);
+  background-position: left, right, left, right;
+  background-size: 40px 100%, 40px 100%, 14px 100%, 14px 100%;
+  background-repeat: no-repeat;
+  background-attachment: local, local, scroll, scroll;
+}

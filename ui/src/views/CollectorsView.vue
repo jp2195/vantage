@@ -61,9 +61,11 @@ const activityWindow = computed(() => {
  * archive record -- which is the state this screen exists to surface -- so
  * an unlabeled number here reads as one of them contradicting the other.
  */
-const counts = computed(() => [
-  { key: 'collectors', label: 'Archived or configured', value: formatCount(collectors.value.length) },
-])
+const counts = computed(() =>
+  data.value && !error.value
+    ? [{ key: 'collectors', label: 'Archived or configured', value: formatCount(collectors.value.length) }]
+    : [],
+)
 
 /**
  * The messages/second rate, which is a DERIVATIVE this response never

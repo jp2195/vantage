@@ -29,7 +29,7 @@ vi.mock('vue-router', () => ({
 
 vi.mock('@/api/queries', () => ({
   useFleetEvents: (_since: Ref<string>) => ({
-    data: ref({ data: fixture.data, meta: fixture.meta }),
+    data: ref(isPendingFixture && !fixture.meta ? undefined : { data: fixture.data, meta: fixture.meta }),
     isPending: ref(isPendingFixture),
     isLoading: ref(false),
     error: ref(undefined),
@@ -292,4 +292,11 @@ describe('EventsView table floor', () => {
     const w = mount(EventsView)
     expect(tableMinWidthPx(w)!).toBeLessThanOrEqual(1199)
   })
+})
+
+it('counts no events until there is an answer', () => {
+  fixture = { data: [], meta: undefined }
+  isPendingFixture = true
+  expect(mount(EventsView).find('[data-count-events]').exists()).toBe(false)
+  isPendingFixture = false
 })

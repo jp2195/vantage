@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { formatClock, formatFreshness } from '@/lib/formatClock'
+import { formatClock, formatFreshness, zoneName } from '@/lib/formatClock'
 
 /**
  * A timestamp in a table cell or a list row.
@@ -29,7 +29,7 @@ const parts = computed(() => {
 </script>
 
 <template>
-  <time class="clock mono" :datetime="iso" :title="formatClock(iso)"
+  <time class="clock mono" :datetime="iso" :title="`${formatClock(iso)} ${zoneName(new Date(iso))}`"
     ><span v-if="parts.date" class="part">{{ parts.date }}</span>{{ parts.date ? ' ' : '' }}<span class="part">{{ parts.time }}</span></time
   >
 </template>

@@ -35,6 +35,13 @@ describe('AppShell', () => {
     expect(shell(mode).text()).not.toContain('unauthenticated')
   })
 
+  it('offers to sign out only where there is a credential to forget', async () => {
+    expect(shell('none').find('[data-sign-out]').exists()).toBe(false)
+    const w = shell('token')
+    await w.get('[data-sign-out]').trigger('click')
+    expect(w.emitted('sign-out')).toHaveLength(1)
+  })
+
   it('always renders the wordmark, so the absence above is not an empty render', () => {
     for (const mode of ['token', 'oidc', 'none'] as const) {
       expect(shell(mode).text()).toContain('Vantage')

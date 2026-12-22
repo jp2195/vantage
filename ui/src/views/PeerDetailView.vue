@@ -15,7 +15,7 @@ import { bestVantageCount } from '@/lib/bestVantage'
 import { hasDownReason, reasonDisplay } from '@/lib/eventReason'
 import { formatClock } from '@/lib/formatClock'
 import { formatCount } from '@/lib/formatCount'
-import { useEvents, usePeers, type EventScope,
+import { useEvents, usePeers, useRouters, type EventScope,
   useCollectionChurn,
   useCollectionChurnPrefixes,
 } from '@/api/queries'
@@ -61,6 +61,19 @@ const peerRows = computed<Peer[]>(
 /** Every collector watching this peer, in row order. The eyebrow named only
  *  the first, above a screen showing both collectors' views. */
 const collectors = computed<string[]>(() => [...new Set(peerRows.value.map((p) => p.collector))])
+
+/** The RIB views this peer is mirrored under, each once. */
+const ribs = computed<string[]>(() => [...new Set(peerRows.value.map((p) => p.rib))])
+
+/** Its session id at each collector, which every collector mints for itself. */
+const sessionIds = computed(() => [...new Map(peerRows.value.map((p) => [p.collector, p.session_id]))])
+
+const { data: routersData } = useRouters()
+/** The router's own name, or its address where it sent none. */
+const routerName = computed(
+  () => routersData.value?.data.find((r) => r.ip === routerIp.value && r.sysname)?.sysname ?? routerIp.value,
+)
+const peerParam = computed(() => String(route.params.peer))
 
 /**
  * One section per (collector, rib), which is what a row actually is.
@@ -225,6 +238,7 @@ watch(
 )
 
 const eventRows = computed<PeerEvent[]>(() => history.rows.value ?? [])
+const eventsAnswered = computed(() => !history.error.value && history.meta.value !== undefined)
 
 /**
  * Distinct BMP sessions the window holds -- never the events inside them,
@@ -322,15 +336,21 @@ const tiles = computed(() => {
   const rows = peerRows.value
   const out: { key: string; label: string; value: string; sub?: string; note?: string }[] = []
   if (rows.length) {
+    const most = rows.reduce((a, b) => (b.routes > a.routes ? b : a))
     out.push({
       key: 'routes',
       label: 'Routes',
-      value: formatCount(rows.reduce((n, r) => n + r.routes, 0)),
-      sub: rows.length > 1 ? `across ${rows.length} rib views` : rows[0].rib,
-      note: 'Routes this peer currently has in the archive, per the /v1/peers answer.',
+      value: formatCount(most.routes),
+      sub: ribs.value.length > 1 ? `${most.rib}, the largest of ${ribs.value.length} RIB views` : most.rib,
+      note:
+        'Routes this peer currently has in the archive. Collectors and RIB views ' +
+        'each hold their own copy of the same routes, so they are not added up.',
     })
     out.push({ key: 'asn', label: 'ASN', value: String(rows[0].asn) })
   }
+  // Counted from the events, so there is nothing to count until they land:
+  // "0 flaps" beside a request that failed would be a measurement nobody made.
+  if (!eventsAnswered.value) return out
   out.push({
     key: 'sessions',
     label: `Sessions · ${WINDOW_SHORT}`,
@@ -389,6 +409,7 @@ const endpoints = computed(() => {
 
 <template>
   <section class="screen">
+    <ScreenHeader v-if="error || isPending" :title="peerLabel(peerParam)" :eyebrow="['bgp peer', routerName]" />
     <p v-if="error" class="error" role="alert">{{ error.message }}</p>
     <!-- data-blocking, because this is THE state that hides everything
          else. Tests used to look for the word "loading" anywhere on the
@@ -397,13 +418,23 @@ const endpoints = computed(() => {
          assertion that would pass or fail on unrelated wording. -->
     <p v-else-if="isPending" class="quiet" data-blocking>loading…</p>
     <template v-else>
-      <p v-if="peerRows.length === 0" class="quiet">no such peer on this router</p>
+      <template v-if="peerRows.length === 0">
+        <ScreenHeader :title="peerLabel(peerParam)" :eyebrow="['bgp peer', routerName]" />
+        <p class="empty-state" data-no-peer>
+          No such peer on {{ routerName }} now. Its session may have been removed from the router, or belong to another
+          VRF.
+        </p>
+        <nav class="actions" aria-label="This peer elsewhere">
+          <RouterLink class="btn" :to="{ path: '/session-history', query: { router: routerIp, peer: peerParam } }">Session history</RouterLink>
+          <RouterLink class="btn" :to="{ path: '/peers', query: { router: routerIp } }">Peers of {{ routerName }}</RouterLink>
+        </nav>
+      </template>
 
       <template v-else>
         <div class="head">
           <ScreenHeader
             :title="peerLabel(peerRows[0])"
-            :eyebrow="[`as${peerRows[0].asn}`, ...collectors]"
+            :eyebrow="[`as${peerRows[0].asn}`, routerName, ...collectors]"
           />
           <!-- The state belongs beside the subject: one pill per rib
                view, because a peer can be up pre-policy and something
@@ -479,9 +510,12 @@ const endpoints = computed(() => {
                 <dd class="mono">{{ endpoints.remote }}</dd>
               </template>
               <dt>Session id</dt>
-              <dd class="mono">{{ peerRows[0].session_id }}</dd>
+              <dd class="mono" data-session-ids>
+                <template v-if="sessionIds.length === 1">{{ sessionIds[0][1] }}</template>
+                <span v-for="[collector, id] in sessionIds.length > 1 ? sessionIds : []" :key="collector" class="per-collector">{{ collector }} {{ id }}</span>
+              </dd>
               <dt>RIB views</dt>
-              <dd class="mono">{{ peerRows.map((r) => r.rib).join(' · ') }}</dd>
+              <dd class="mono" data-ribs>{{ ribs.join(' · ') }}</dd>
 
               <dt>Hold timer</dt>
               <dd class="mono" data-hold-time>{{ holdTimeText }}</dd>
@@ -510,7 +544,7 @@ const endpoints = computed(() => {
                 <dd class="mono descr" data-sys-descr>{{ sessionFacts.sys_descr }}</dd>
               </template>
             </dl>
-            <p v-if="!endpoints" class="note">
+            <p v-if="!endpoints && eventsAnswered" class="note">
               No event for this peer inside the {{ WINDOW_LABEL }}, so its endpoints
               are unknown here — they are carried by peer events, not by the peer
               listing.
@@ -523,11 +557,14 @@ const endpoints = computed(() => {
               <li v-for="(e, i) in recentEvents" :key="i" class="event">
                 <Clock class="when" :iso="e.ts_collector" />
                 <EventKindMark :kind="e.kind" />
+                <span v-if="collectors.length > 1" class="mono seen" data-collector>{{ e.collector }}</span>
                 <!-- Only a down has a reason (lib/eventReason.ts). A dash on
                      every other row was a column of noise at the edge. -->
                 <span v-if="hasDownReason(e)" class="mono why">{{ reasonDisplay(e) }}</span>
               </li>
-              <li v-if="!recentEvents.length" class="quiet">
+              <li v-if="history.error.value" class="error" role="alert">{{ history.error.value.message }}</li>
+              <li v-else-if="!eventsAnswered" class="quiet">loading…</li>
+              <li v-else-if="!recentEvents.length" class="quiet">
                 No peer event in the {{ WINDOW_LABEL }}. That is an answer — the
                 window held no session change — not a missing feed.
               </li>
@@ -556,6 +593,7 @@ const endpoints = computed(() => {
             <p v-if="churn.error.value" class="error" role="alert">
               {{ churn.error.value.message }}
             </p>
+            <p v-else-if="churn.isPending.value" class="quiet">loading…</p>
             <ChurnChart
               v-else
               :buckets="churn.data.value?.data ?? []"
@@ -668,7 +706,8 @@ h2 { margin: 0; font: 600 var(--text-body) var(--font-ui); color: var(--ink); }
   border-bottom: 1px solid var(--line-faint); font-size: var(--text-sm);
 }
 .event:last-child { border-bottom: 0; }
-.when { color: var(--muted); }
+.when, .seen { color: var(--muted); }
+.per-collector { display: block; }
 .why { color: var(--muted); margin-left: auto; }
 .note { margin: 0; color: var(--muted); font: 400 var(--text-sm) var(--font-ui); }
 /* One card per rib view, side by side where they fit. They had floated

@@ -7,6 +7,7 @@ import { onMounted, ref } from 'vue'
 import { forgetCredential, resolveAuth, type AuthState } from '@/api/auth'
 import { configureClient } from '@/api/client'
 import AppShell from '@/components/AppShell.vue'
+import PageBoundary from '@/components/PageBoundary.vue'
 import BootError from '@/views/BootError.vue'
 import TokenPrompt from '@/views/TokenPrompt.vue'
 
@@ -59,6 +60,13 @@ function onRejected() {
   rejected.value = true
   auth.value = { mode: auth.value.mode, needsCredential: true }
 }
+
+// A reload rather than a change of state: it also drops every answer this tab
+// has fetched, which the next person at it has not been given.
+function signOut() {
+  forgetCredential()
+  window.location.reload()
+}
 </script>
 
 <template>
@@ -66,7 +74,7 @@ function onRejected() {
        failure rather than whatever the last successful boot left in auth. -->
   <BootError v-if="bootError" :message="bootError" @retry="boot" />
   <TokenPrompt v-else-if="auth?.needsCredential" :rejected="rejected" @authenticated="onAuthenticated" />
-  <AppShell v-else-if="auth" :mode="auth.mode">
-    <RouterView />
+  <AppShell v-else-if="auth" :mode="auth.mode" @sign-out="signOut">
+    <PageBoundary><RouterView /></PageBoundary>
   </AppShell>
 </template>

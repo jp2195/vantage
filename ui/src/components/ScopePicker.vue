@@ -56,8 +56,8 @@ watch(
     peerIp.value = p
   },
 )
-const { data: routers } = useRouters()
-const { data: peers } = usePeers(routerIp, ref(undefined))
+const { data: routers, error: routersError, isPending: routersPending } = useRouters()
+const { data: peers, error: peersError, isPending: peersPending } = usePeers(routerIp, ref(undefined))
 
 // One entry per ip, not one per row. api/openapi.yaml documents /v1/routers
 // as "one entry per (collector, router)", and Router.collector's own
@@ -274,16 +274,16 @@ const unlistedPeer = computed<string | undefined>(() => {
     <label>
       <span>Router</span>
       <select v-model="routerIp">
-        <option :value="undefined">Choose a router…</option>
+        <option :value="undefined">{{ routersPending && !routersError ? 'Loading routers…' : 'Choose a router…' }}</option>
         <option v-for="r in routerRows" :key="r.ip" :value="r.ip">
-          {{ r.sysname }} ({{ r.ip }})
+          {{ r.sysname ? `${r.sysname} (${r.ip})` : r.ip }}
         </option>
       </select>
     </label>
     <label>
       <span>Peer</span>
       <select v-model="peerIp" :disabled="!routerIp">
-        <option :value="undefined">Choose a peer…</option>
+        <option :value="undefined">{{ routerIp && peersPending && !peersError ? 'Loading peers…' : 'Choose a peer…' }}</option>
         <!-- A selection the list cannot contain: a peer seeded from a URL
              whose session has ended, which /v1/peers does not carry. Without
              an option holding that value the control renders BLANK (not
@@ -326,6 +326,15 @@ const unlistedPeer = computed<string | undefined>(() => {
       </select>
     </label>
   </div>
+
+  <!-- An empty list of choices looks the same whether there are none or the
+       request for them failed, and only one of those is worth waiting on. -->
+  <Notice v-if="routersError" class="ambiguous" tone="bad" role="alert" data-picker-error>
+    Could not load the routers to choose from: {{ routersError.message }}
+  </Notice>
+  <Notice v-else-if="routerIp && peersError" class="ambiguous" tone="bad" role="alert" data-picker-error>
+    Could not load this router's peers: {{ peersError.message }}
+  </Notice>
 
   <!-- States what is true: two collectors disagree, one is selected, and
        the selection is the control beside it. It does not say "this walk

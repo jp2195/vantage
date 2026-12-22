@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { rolesText } from '@/lib/asRoles'
 import AboutThis from '@/components/AboutThis.vue'
 import { computed } from 'vue'
 import type { AsEdge, Graph } from '@/api/generated'
@@ -195,7 +196,7 @@ const nodes = computed(() =>
     asn: node.asn,
     x,
     y,
-    roles: node.roles.join(' · '),
+    roles: rolesText(node.roles),
     // Route identities traversing this AS, which is what the endpoint
     // counts: a path that prepends the same ASN three times traverses it
     // once.

@@ -45,6 +45,8 @@ describe('nav and router agree', () => {
     const navSet = new Set(navHrefs)
     for (const route of router.getRoutes()) {
       if (route.path === '/' || route.path.includes(':')) continue
+      // A page with no title is a tab called nothing.
+      expect(route.meta.title, `route ${route.path} has no title`).toBeTruthy()
       expect(navSet.has(route.path), `route ${route.path} has no AppShell nav entry`).toBe(true)
     }
   })
@@ -107,5 +109,25 @@ describe('links from other modules', () => {
     await router.push(link)
     expect(router.currentRoute.value.name).toBe('looking-glass')
     expect(router.currentRoute.value.query).toEqual({ mode: 'prefix', q: prefix })
+  })
+})
+
+describe('an address nothing answers', () => {
+  it('draws a page that says so, not a blank one', async () => {
+    await router.push('/no/such/page')
+    expect(router.currentRoute.value.name).toBe('not-found')
+    const w = mount(router.currentRoute.value.matched[0].components!.default as never, { global: { plugins: [router] } })
+    expect(w.get('h1').text()).toBe('Nothing at this address')
+    expect(w.text()).toContain('/no/such/page')
+  })
+})
+
+describe('the browser tab', () => {
+  it.each([
+    ['/routers', 'Routers · Vantage'],
+    ['/peers/192.0.2.1/198.51.100.1', '198.51.100.1 · Peers · Vantage'],
+  ])('is titled for %s', async (path, title) => {
+    await router.push(path)
+    expect(document.title).toBe(title)
   })
 })

@@ -12,7 +12,7 @@ import { formatRate } from '@/lib/formatRate'
 import StatePill from '@/components/StatePill.vue'
 import WindowPicker from '@/components/WindowPicker.vue'
 import PeerSparkline from '@/components/PeerSparkline.vue'
-import { churnKey, useAsNames, useChurnPeersByCollector, usePeers } from '@/api/queries'
+import { churnKey, useAsNames, useChurnPeersByCollector, usePeers, useRouters } from '@/api/queries'
 import {
   asNamesNotice,
   asNamesPublishedLabel,
@@ -46,6 +46,21 @@ const scopedRouter = computed(() =>
 // actually means: "block everything, there is nothing to show yet."
 const { data, isPending, error } = usePeers(scopedRouter, ref(undefined))
 
+/** The routers' own names, which /v1/peers does not carry. Until they arrive,
+ *  or for a router that sent none, its address stands in. */
+const routers = useRouters()
+const routerNames = computed(
+  () => new Map((routers.data.value?.data ?? []).filter((r) => r.sysname).map((r) => [r.ip, r.sysname])),
+)
+/** Name and address together, for where there is room for both. */
+function routerTitle(ip: string): string {
+  return routerNames.value.has(ip) ? `${routerName(ip)} (${ip})` : ip
+}
+const scopedRouterLabel = computed(() => routerTitle(scopedRouter.value ?? ''))
+function routerName(ip: string): string {
+  return routerNames.value.get(ip) ?? ip
+}
+
 // Eight columns, because eight is what the API measures. Updates-per-
 // second and a sparkline are still absent from this response body; a
 // column for them could only be filled by inventing numbers, and they
@@ -77,17 +92,15 @@ const columns: Column<PeerRow>[] = [
   // rendered '17...' for 172.31.0.90"). Normalized here rather than
   // waiting for an AS holder name to find it.
   //
-  // Peer is the widest column because an address cannot wrap: at 12% it
-  // cut 2001:db8:5549:3::1 off at every width. 19% holds a 23-character
-  // address (202px), the length of an IXP peering-LAN address such as
-  // 2001:7f8:1::a500:6939:1, at the floor below, and more above it. The
-  // seven points came from Collector, ASN, State, Up since and Changes,
-  // each still at least as wide as its header and its widest value at the
-  // floor.
+  // Peer is the widest column because an address cannot wrap: it holds a
+  // 23-character one (202px), the length of an IXP peering-LAN address such
+  // as 2001:7f8:1::a500:6939:1, at the floor below, and more above it. Router
+  // is next, for a sysName. Every other column is at least as wide as its
+  // header and its widest value there.
   { id: 'peer_ip', header: 'Peer', width: '18%', sortable: true },
-  { id: 'router_ip', header: 'Router', width: '10%', sortable: true, mono: true },
+  { id: 'router_ip', header: 'Router', width: '12.5%', sortable: true, sortValue: (r) => routerName(r.router_ip) },
   { id: 'collector', header: 'Collector', width: '9%', sortable: true },
-  { id: 'rib', header: 'RIB', width: '7%', sortable: true },
+  { id: 'rib', header: 'RIB', width: '6.5%', sortable: true },
   // Not `numeric`: once a holder name is beside it, the cell holds more
   // than a number, and right-aligned tabular figures are the wrong shape
   // for a name. Widened accordingly -- 92px fit a bare ASN, not "LEVEL3 -
@@ -96,8 +109,8 @@ const columns: Column<PeerRow>[] = [
   { id: 'asn', header: 'ASN', width: '10%', sortable: true, wrap: true },
   // The widest pill, "view lost", needs 95px; the dumping chip wraps below it,
   // which is why this cell is allowed to wrap when no other row is.
-  { id: 'state', header: 'State', width: '9%', sortable: true, wrap: true, sortValue: (r) => STATE_ORDER[r.state] },
-  { id: 'routes', header: 'Routes', numeric: true, width: '7%', sortable: true },
+  { id: 'state', header: 'State', width: '8.5%', sortable: true, wrap: true, sortValue: (r) => STATE_ORDER[r.state] },
+  { id: 'routes', header: 'Routes', numeric: true, width: '6.5%', sortable: true },
   // "Up since", not "Uptime", and the difference is measured rather than
   // stylistic. A measurement on 2026-09-21 ran `now - up_since` over a
   // lab archive: for 25 of 35 peers it equaled how long the ROUTER had
@@ -117,25 +130,21 @@ const columns: Column<PeerRow>[] = [
   // the router's own update rate -- what it holds is rows THIS collector
   // stored. Reporting it as the network's is the artifact-as-fact
   // defect, and the note beside the table says which of the two this is.
-  { id: 'changes_per_second', header: 'Archived/s', numeric: true, width: '9%', sortable: true },
+  { id: 'changes_per_second', header: 'Archived/s', numeric: true, width: '8.5%', sortable: true },
   // The shape the rate beside it averages away: two peers with one rate may
   // have churned steadily and all at once. Named for the field it carries,
   // like its neighbor.
-  { id: 'activity', header: 'Changes', width: '7%' },
+  { id: 'activity', header: 'Changes', width: '6.5%' },
 ]
 
 // Percentages alone shrink every column with the screen: on a 390px phone
 // the columns came out 22-40px wide, nine of ten headers were cut off and
 // every state pill was clipped. The column that needs the widest table is
-// Peer, 202px for a 23-character address at 18%, which needs a 1123px
-// table, so the floor is that. Up since holds "Nov 24, 14:54:36" (164px)
-// at 15%, State's 95px pill at 9% and Archived/s, 84px of header label and
-// padding at 8%, all clear it. Rows are one line (DataTable), so a column
-// too narrow for its value ellipsizes rather than wrapping the row. The card is 66px narrower than the viewport, so the table fits
-// without scrolling from a 1130px viewport, or 1145px with a 15px classic
-// scrollbar showing. A narrower screen scrolls the table inside its own
-// card.
-const PEERS_MIN_WIDTH = '1123px'
+// Peer, 202px at 18%, which needs 1123px. The floor is a little over that and
+// still under the 1134px card of a 1440px screen. Rows are one line
+// (DataTable), so a column too narrow for its value ellipsizes rather than
+// wrapping the row, and a narrower screen scrolls the table inside its card.
+const PEERS_MIN_WIDTH = '1130px'
 
 // Same three the other windowed screens offer, and the same reason: every
 // /v1/collection/* endpoint refuses a window past the daemon's
@@ -268,7 +277,7 @@ const filteredRows = computed<PeerRow[]>(() => {
   return rows.value.filter((p) => {
     if (!matchesState(p, stateFilter.value)) return false
     if (!needle) return true
-    const hay = [peerLabel(p), p.router_ip, p.collector, p.rib, String(p.asn), holderName(p.asn) ?? '']
+    const hay = [peerLabel(p), p.router_ip, routerName(p.router_ip), p.collector, p.rib, String(p.asn), holderName(p.asn) ?? '']
     return hay.some((v) => v.toLowerCase().includes(needle))
   })
 })
@@ -318,11 +327,22 @@ function holderName(asn: number): string | undefined {
   return resolveAsName(asNameIndex.value, asn)
 }
 
-/** Peers in this answer -- the whole fleet's, or one router's when the
- *  query narrowed it, which the note beside this says out loud. */
-const counts = computed(() => [
-  { key: 'peers', label: 'Peers', value: formatCount(data.value?.data?.length ?? 0) },
-])
+/**
+ * Peers in this answer -- the whole fleet's, or one router's when the query
+ * narrowed it, which the note beside this says out loud.
+ *
+ * /v1/peers is one row per (collector, router, peer, rib), so the rows count
+ * views: a peer two collectors watch is one peer and two rows. Where the two
+ * numbers differ both are shown, as on Routers.
+ */
+const counts = computed(() => {
+  const all = data.value?.data
+  if (!all || error.value) return []
+  const peers = new Set(all.map((p) => `${p.router_ip}|${peerId(p)}`)).size
+  const out = [{ key: 'peers', label: 'Peers', value: formatCount(peers) }]
+  if (all.length > peers) out.push({ key: 'views', label: 'Views', value: formatCount(all.length) })
+  return out
+})
 
 /**
  * Whether the Up since cell shows the instant. up, and stale too: a stale
@@ -344,7 +364,7 @@ function dumping(p: Peer): boolean {
   <section class="screen">
     <ScreenHeader
       title="Peers"
-      :eyebrow="scopedRouter ? ['bgp peers', scopedRouter] : ['bgp peers', 'all routers']"
+      :eyebrow="scopedRouter ? ['bgp peers', routerName(scopedRouter)] : ['bgp peers', 'all routers']"
       :counts="counts"
     />
     <!-- The AS holder-name dataset's own state, said ONCE for the whole
@@ -407,7 +427,7 @@ function dumping(p: Peer): boolean {
          "Showing the peers of foo only" above "no such router": a narrowing
          claimed over an answer that does not exist. -->
     <p v-if="scopedRouter && !error" class="note" data-scope-note>
-      Showing the peers of {{ scopedRouter }} only, not the whole fleet.
+      Showing the peers of {{ scopedRouterLabel }} only, not the whole fleet.
     </p>
     <DataTable
       :columns="columns"
@@ -492,7 +512,7 @@ function dumping(p: Peer): boolean {
            in Collector at every width, and an IPv6 router address does in
            Router. -->
       <template #cell-router_ip="{ row }">
-        <span data-router :title="(row as Peer).router_ip">{{ (row as Peer).router_ip }}</span>
+        <span data-router :class="{ mono: !routerNames.has((row as Peer).router_ip) }" :title="routerTitle((row as Peer).router_ip)">{{ routerName((row as Peer).router_ip) }}</span>
       </template>
       <template #cell-collector="{ row }">
         <span data-collector :title="(row as Peer).collector">{{ (row as Peer).collector }}</span>

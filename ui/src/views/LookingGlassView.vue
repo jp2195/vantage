@@ -10,7 +10,9 @@ import DumpStateMark from '@/components/DumpStateMark.vue'
 import PathGraph from '@/components/PathGraph.vue'
 import ResultMeta from '@/components/ResultMeta.vue'
 import Notice from '@/components/Notice.vue'
+import Clock from '@/components/Clock.vue'
 import { jumpTarget } from '@/lib/jumpTarget'
+import { readTerm } from '@/lib/searchTerm'
 import { useFindRoutes, useRouteHistory, useTopology, type RouteFilters } from '@/api/queries'
 import type { Graph, HistoryEvent, UnicastRoute } from '@/api/generated'
 
@@ -20,8 +22,11 @@ type Tab = 'paths' | 'grouped' | 'diff' | 'topology'
 const mode = ref<Mode>('prefix')
 const tab = ref<Tab>('paths')
 const term = ref('')
+/** Whether the prefix search asks what covers an address. Read from the term. */
 const covers = ref(false)
 const inPath = ref(false)
+/** What is wrong with the term as typed, when it cannot be searched. */
+const problem = ref<string>()
 
 const filters = ref<RouteFilters | undefined>(undefined)
 // isPending, not isLoading -- see RoutersView.vue's comment on the same
@@ -59,7 +64,7 @@ const windowLabel = computed(
   () => HISTORY_WINDOWS.find((w) => w.value === since.value)?.label ?? since.value,
 )
 
-const { data: history, error: historyError } = useRouteHistory(historyPrefix, since)
+const { data: history, error: historyError, isPending: historyPending } = useRouteHistory(historyPrefix, since)
 
 /**
  * The Topology tab, asking the SAME question the Paths tab asks -- and asking
@@ -213,6 +218,7 @@ function applyQuery() {
   inPath.value = q.inPath === '1'
   const seededTerm = asString(q.q)
   term.value = seededTerm ?? ''
+  problem.value = undefined
   if (seededTerm) {
     search({ fromUrl: true })
   } else {
@@ -248,9 +254,7 @@ watch([tab, since], () => {
  * "AS65002" in Prefix mode is an ASN search, "65002:100" a community and
  * "10.0.0.0/8" a prefix, whichever button is pressed. Same rules as the
  * sidebar's jump box (lib/jumpTarget); a bare number is an AS, since it is
- * never a prefix or a community. A bare address is left alone: whether it
- * means "this exact host prefix" or "everything covering it" is the
- * operator's call, made with the Covering box.
+ * never a prefix or a community.
  */
 function detectedMode(v: string): { mode: Mode; term: string } | undefined {
   const to = jumpTarget(v)
@@ -258,7 +262,7 @@ function detectedMode(v: string): { mode: Mode; term: string } | undefined {
   const q = to.query as Record<string, string>
   if (q.mode === 'asn') return { mode: 'asn', term: q.q }
   if (q.mode === 'community') return { mode: 'community', term: q.q }
-  if (q.mode === 'prefix' && !q.covers) return { mode: 'prefix', term: q.q }
+  if (q.mode === 'prefix') return { mode: 'prefix', term: q.q }
   return undefined
 }
 
@@ -270,7 +274,19 @@ function search(opts: { fromUrl?: boolean } = {}) {
     mode.value = detected.mode
     term.value = v = detected.term
   }
+  const read = readTerm(mode.value, v)
+  if ('problem' in read) {
+    // Nothing was asked, so no earlier answer may stay on screen under a term
+    // it does not belong to.
+    problem.value = read.problem
+    filters.value = undefined
+    historyPrefix.value = undefined
+    return
+  }
+  problem.value = undefined
+  term.value = v = read.question.term
   if (mode.value === 'prefix') {
+    covers.value = read.question.covers
     filters.value = covers.value ? { covers: v } : { prefix: v }
     // Only an EXACT prefix search gives the Changes tab something to track.
     // covers= takes an address and answers with every prefix containing it;
@@ -290,6 +306,9 @@ function search(opts: { fromUrl?: boolean } = {}) {
   // steps between questions an operator actually asked. Restoring from a link
   // is not a new question -- pushing there would add an entry for arriving.
   if (!opts.fromUrl) router.push({ query: currentQuery() })
+  // A link may name a term this reads as another ("10.91.1.5/24"). The URL is
+  // brought into line, so copying it again shares the question on screen.
+  else if (!urlMatchesState()) router.replace({ query: currentQuery() })
 }
 
 // Seven columns, all real UnicastRoute fields. rib and path_id are part
@@ -638,7 +657,7 @@ function compareSeq(a: string, b: string): number {
     <ScreenHeader
       title="Looking glass"
       :eyebrow="['who sees this', mode]"
-      :counts="filters ? counts : undefined"
+      :counts="filters && data && !error ? counts : undefined"
     />
 
     <!-- The question across the top, the rows under it. The rail holds the
@@ -654,8 +673,14 @@ function compareSeq(a: string, b: string): number {
         <button type="button" :class="{ on: mode === 'asn' }" @click="mode = 'asn'">ASN</button>
         <button type="button" :class="{ on: mode === 'community' }" @click="mode = 'community'">Community</button>
       </div>
-      <input v-model="term" class="mono" :placeholder="mode === 'prefix' ? '10.0.0.0/24' : mode === 'asn' ? '65010' : '65010:100'" />
-      <label v-if="mode === 'prefix'"><input v-model="covers" type="checkbox" /> covering</label>
+      <input
+        v-model="term"
+        class="mono"
+        :aria-label="mode === 'prefix' ? 'Prefix or address' : mode === 'asn' ? 'AS number' : 'Community'"
+        :aria-invalid="problem !== undefined || undefined"
+        :placeholder="mode === 'prefix' ? '10.0.0.0/24 or 10.0.0.1' : mode === 'asn' ? '65010' : '65010:100'"
+      />
+      <span v-if="mode === 'prefix'" class="hint">An address finds every prefix covering it.</span>
       <label v-if="mode === 'asn'"><input v-model="inPath" type="checkbox" /> in path</label>
           <button type="submit" class="btn primary">Search</button>
         </form>
@@ -711,7 +736,8 @@ function compareSeq(a: string, b: string): number {
          Changes tab is excluded because it has a narrower thing to say:
          history is per exact prefix, so an ASN or community search leaves
          it with nothing to track even after a search HAS been made. -->
-    <p v-if="!filters && tab !== 'diff'" class="empty-state">
+    <Notice v-if="problem" tone="bad" role="alert" data-term-problem>{{ problem }}</Notice>
+    <p v-else-if="!filters && tab !== 'diff'" class="empty-state">
       Search a prefix, ASN or community to see routes.
     </p>
 
@@ -770,7 +796,7 @@ function compareSeq(a: string, b: string): number {
                router this heading is deliberately smaller than the number
                of lines under it -- which is why each line names its
                collector rather than repeating itself verbatim. -->
-          <h3 class="mono">AS {{ upstream }} <span class="count">{{ paths }}</span></h3>
+          <h2 class="mono">AS {{ upstream }} <span class="count">{{ paths }}</span></h2>
           <ul>
             <li v-for="r in rows" :key="rowKey(r)" class="mono">
               {{ r.prefix }}
@@ -862,6 +888,9 @@ function compareSeq(a: string, b: string): number {
         ASN or community search has none to ask about.
       </p>
       <p v-else-if="historyError" class="error" role="alert">{{ historyError.message }}</p>
+      <!-- Before the emptiness test: until an answer lands, no events is what
+           is on hand, not what the archive holds. -->
+      <p v-else-if="historyPending" class="quiet">loading…</p>
       <p v-else-if="events.length === 0" class="quiet">
         No changes to {{ historyPrefix }} in the {{ windowLabel }}.
       </p>
@@ -887,12 +916,12 @@ function compareSeq(a: string, b: string): number {
             <!-- Who reported it. Two peers carry independent seq sequences
                  for the same prefix, so a line without them can be two
                  different events rendered identically. -->
-            <span class="mono via">{{ e.router_ip }} · {{ peerLabel(e) }}</span>
+            <span class="mono via">{{ e.router_ip }} · {{ peerLabel(e) }} · {{ e.collector }}</span>
             <span class="mono path">{{ e.as_path.join(' ') }}</span>
             <!-- The collector clock is what ordered this list; the router's
                  own timestamp is shown because it is real, not because it
                  sorts. -->
-            <time class="mono when" :title="`router clock: ${e.ts_router}`">{{ e.ts_collector }}</time>
+            <Clock class="when" :iso="e.ts_collector" :title="`router clock: ${e.ts_router}`" />
           </li>
         </ul>
         <!-- Only in this branch, never beside a placeholder: before a
@@ -932,15 +961,17 @@ function compareSeq(a: string, b: string): number {
 .facts dd { margin: 0; color: var(--ink); font-size: var(--text-data); white-space: nowrap; }
 .query { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .query input[type="text"], .query input:not([type]) { min-width: 260px; }
+/* Placed on a line of its own on a phone, where it would squeeze the box. */
+.hint { font: 400 var(--text-sm) var(--font-ui); color: var(--muted); }
 .query label { font: 400 var(--text-sm) var(--font-ui); color: var(--muted); display: flex; gap: 5px; align-items: center; }
 .groups, .diff, .topology { border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); padding: 14px 16px; }
 .topology { display: flex; flex-direction: column; gap: 10px; }
-.group h3 { margin: 10px 0 4px; font: 600 12px var(--font-data); color: var(--ink-2); }
+.group h2 { margin: 10px 0 4px; font: 600 12px var(--font-data); color: var(--ink-2); }
 .count { color: var(--muted); font-weight: 400; }
 .group ul, .events { list-style: none; margin: 0; padding: 0; font-size: 11.5px; }
 .group li { padding: 2px 0; }
 .detail { color: var(--muted); font-size: 10.5px; }
-.events li { display: flex; gap: 12px; align-items: baseline; padding: 4px 0; border-bottom: 1px solid var(--divider); }
+.events li { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; padding: 4px 0; border-bottom: 1px solid var(--divider); }
 .via { color: var(--muted); font-size: 10.5px; }
 .window { display: flex; gap: 7px; align-items: center; margin-bottom: 10px; font: 400 var(--text-sm) var(--font-ui); color: var(--muted); }
 
