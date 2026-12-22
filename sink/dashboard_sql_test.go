@@ -1259,10 +1259,39 @@ func scopeToDualHomedRouter(t *testing.T, sql string) string {
 	return scopeToRouter(t, sql, dualHomedRouterIP)
 }
 
+// readsRouteState reports whether sql reads the routing table as it is now,
+// through one of the route state views.
+func readsRouteState(sql string) bool {
+	return strings.Contains(sql, "_state")
+}
+
+// scopeRouteState narrows every read a routing-table panel makes to the given
+// routers, beside the $rib filter each of those reads carries. The views have
+// no time filter to extend: they hold the routes held now.
+func scopeRouteState(t *testing.T, sql string, routerIPs ...string) string {
+	t.Helper()
+	const anchor = "match(toString(rib), '^($rib)$')"
+	reads := strings.Count(sql, "FROM vantage.route_")
+	if n := strings.Count(sql, anchor); n == 0 || n != reads {
+		t.Fatalf("the query makes %d reads of a route table and carries %d "+
+			"occurrences of %q; this helper scopes each read beside that filter "+
+			"and must not leave one unscoped:\n%s", reads, n, anchor, sql)
+	}
+	addrs := make([]string, len(routerIPs))
+	for i, ip := range routerIPs {
+		addrs[i] = "toIPv6('" + ip + "')"
+	}
+	return strings.ReplaceAll(sql, anchor,
+		anchor+" AND router_ip IN ("+strings.Join(addrs, ", ")+")")
+}
+
 // scopeToRouter narrows a panel to one router by hanging a predicate off the
 // single time filter every one of these panels opens its innermost scan with.
 func scopeToRouter(t *testing.T, sql, routerIP string) string {
 	t.Helper()
+	if readsRouteState(sql) {
+		return scopeRouteState(t, sql, routerIP)
+	}
 	const anchor = "WHERE $__timeFilter(ts_collector)"
 	if n := strings.Count(sql, anchor); n != 1 {
 		t.Fatalf("expected exactly 1 %q to anchor the dual-homed router scope, "+
@@ -1361,7 +1390,7 @@ func TestDualHomedLookingGlassDoesNotCallLiveRoutesSuperseded(t *testing.T) {
 // one dashboard and vrfs_carrying_it on the other, which are two different
 // questions, and on this fixture both read 1 for either collector. Two things
 // are: most_specific, which differs between the two collectors and so pins
-// that each tile counts its own collector alone, and from_superseded_session,
+// that each tile counts its own collector alone, and not_current,
 // which is the column the router-only join corrupts.
 func TestDualHomedLookingGlassStatsCountNoLiveRouteAsSuperseded(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
@@ -1416,7 +1445,7 @@ func TestDualHomedLookingGlassStatsCountNoLiveRouteAsSuperseded(t *testing.T) {
 					continue
 				}
 				if superseded != 0 {
-					t.Errorf("%s tile for %s reports from_superseded_session=%d, "+
+					t.Errorf("%s tile for %s reports not_current=%d, "+
 						"want 0. Every route that collector holds under %s rests on "+
 						"its own current session; a non-zero here is the router-only "+
 						"join comparing this collector's rows against the OTHER "+
@@ -5946,7 +5975,7 @@ type lgRow struct {
 }
 
 // scopeToFixtureRouters narrows a looking-glass query to the two routers this
-// fixture owns, by extending the panel's own time filter.
+// fixture owns.
 //
 // testDB is shared and never truncated, and the looking glass has no $router
 // control by design, so every route in the database competes to cover the
@@ -5957,21 +5986,9 @@ type lgRow struct {
 // as a looking-glass bug rather than as a new default route. The counts are
 // claims about this fixture's routes, so they are asked of this fixture's
 // routers.
-//
-// The $__timeFilter macro is the anchor because it is a fixed, specified part
-// of both panels, and anything but exactly one occurrence is fatal: a rewrite
-// that moved it must fail loudly here rather than quietly stop scoping and
-// leave these tests exposed again.
 func scopeToFixtureRouters(t *testing.T, sql string) string {
 	t.Helper()
-	const anchor = "$__timeFilter(ts_collector)"
-	if n := strings.Count(sql, anchor); n != 1 {
-		t.Fatalf("the looking-glass query carries %d occurrences of %q, want 1 "+
-			"-- these tests scope themselves to the fixture's routers by "+
-			"extending that filter, and must not do it blind", n, anchor)
-	}
-	return strings.Replace(sql, anchor,
-		anchor+" AND router_ip IN (toIPv6('"+lgRouterA+"'), toIPv6('"+lgRouterB+"'))", 1)
+	return scopeRouteState(t, sql, lgRouterA, lgRouterB)
 }
 
 // lookingGlassRows runs the committed covering-routes table with $target and
@@ -6298,8 +6315,8 @@ func TestLookingGlassStatsFrameTheTable(t *testing.T) {
 func lookingGlassShared(t *testing.T, panel string) (with, where string) {
 	t.Helper()
 	sql := panelSQL(t, "looking-glass", panel, "A")
-	w := regexp.MustCompile(`WITH .*? AS rng `).FindString(sql)
-	f := regexp.MustCompile(`WHERE \$__timeFilter.*?(?: GROUP BY)`).FindString(sql)
+	w := regexp.MustCompile(`(?s)WITH .*? AS rng\s`).FindString(sql)
+	f := regexp.MustCompile(`(?s)WHERE match\(.*?LIMIT 1 BY[^\n]*`).FindString(sql)
 	if w == "" || f == "" {
 		t.Fatalf("looking-glass panel %q: could not find the containment CTE (%d chars) "+
 			"or its WHERE (%d chars). This test anchors on their shape, so a rewrite "+
@@ -6666,10 +6683,9 @@ func TestVpnLookingGlassStatsFrameTheTable(t *testing.T) {
 			"heard only in %d, and %d is the router's current session",
 			superseded, vpnStale, vpnSession)
 	}
-	if vrfs != 1 {
-		t.Errorf("VRFs carrying 10.88.8.0/24 = %d, want 1 -- resting on a "+
-			"superseded session does not make a route unadvertised, and these "+
-			"two columns have to be able to disagree", vrfs)
+	if vrfs != 0 {
+		t.Errorf("VRFs carrying 10.88.8.0/24 = %d, want 0 -- the router's "+
+			"current session never sent it, so no VRF is known to hold it now", vrfs)
 	}
 }
 
@@ -6688,18 +6704,11 @@ func vpnLookingGlassAllRows(t *testing.T, ctx context.Context, ch *ClickHouse, t
 	return vpnRowsFrom(t, ctx, ch, panelSQL(t, "looking-glass-vpn", "Covering routes", "A"), target, rib, family)
 }
 
-// scopeToVpnFixtureRouter hangs a router predicate off the panel's own time
-// filter. It fails rather than guesses if that anchor is not present exactly
-// once, so a rewritten panel cannot silently stop being scoped.
+// scopeToVpnFixtureRouter narrows an L3VPN looking-glass query to its
+// fixture's router.
 func scopeToVpnFixtureRouter(t *testing.T, sql string) string {
 	t.Helper()
-	const anchor = "WHERE $__timeFilter(ts_collector)"
-	if n := strings.Count(sql, anchor); n != 1 {
-		t.Fatalf("expected exactly 1 %q to anchor the fixture-router scope, found %d; "+
-			"the panel was rewritten and this helper must be updated with it", anchor, n)
-	}
-	return strings.Replace(sql, anchor,
-		anchor+" AND router_ip = toIPv6('"+vpnRouter+"')", 1)
+	return scopeRouteState(t, sql, vpnRouter)
 }
 
 func vpnRowsFrom(t *testing.T, ctx context.Context, ch *ClickHouse, sql, target, rib, family string) []vpnLgRow {
@@ -7176,26 +7185,24 @@ func TestASNViewFixtureIsArrangedAdversarially(t *testing.T) {
 }
 
 // scopeASNViewToFixtureRouter narrows an ASN-view query to the one router
-// this fixture owns, by extending the panel's own time filter.
+// this fixture owns.
 //
 // testDB is shared and never truncated, and the ASN view has no $router
 // control: every route in the database contributes to its counts. The
 // reserved 655xx ASNs keep another fixture out of these rows today, but an
 // exact count is a claim about THIS fixture, so it is asked of this
 // fixture's router rather than of whatever else the corpus happens to hold.
-//
-// Anything but exactly one occurrence of the anchor is fatal: a rewrite that
-// moved it must fail loudly here rather than quietly stop scoping.
 func scopeASNViewToFixtureRouter(t *testing.T, sql string) string {
 	t.Helper()
-	const anchor = "$__timeFilter(ts_collector)"
-	if n := strings.Count(sql, anchor); n != 1 {
-		t.Fatalf("an asn-view query carries %d occurrences of %q, want 1 -- "+
-			"these tests scope to the fixture's router by extending that "+
-			"filter, and must not do it blind", n, anchor)
+	// The $asn picker reads every RIB stream, so it has no $rib filter to
+	// scope beside.
+	if pathOnly := "WHERE notEmpty(as_path)"; !strings.Contains(sql, "$rib") {
+		if n := strings.Count(sql, pathOnly); n != 1 {
+			t.Fatalf("the $asn picker carries %d occurrences of %q, want 1", n, pathOnly)
+		}
+		return strings.Replace(sql, pathOnly, pathOnly+" AND router_ip = toIPv6('"+asnRouter+"')", 1)
 	}
-	return strings.Replace(sql, anchor,
-		anchor+" AND router_ip = toIPv6('"+asnRouter+"')", 1)
+	return scopeRouteState(t, sql, asnRouter)
 }
 
 // asnInvRow is one row of the committed "ASNs" inventory table.
@@ -7751,7 +7758,7 @@ const (
 	topSessionDual1 = 9804
 	topSessionDualB = 9805
 	topSessionA1    = 9801
-	topSessionA2    = 9802
+	topSessionA0    = 9800
 	topSessionB     = 9803
 
 	topRDa = "65000:44"
@@ -7764,7 +7771,7 @@ const (
 
 const (
 	// topPfxRepeat is seen TWICE inside topSessionA1 and once more in
-	// topSessionA2: three observations across two sessions. It is the only
+	// topSessionA0, before it: three observations across two sessions. It is the only
 	// route in the database for which those two counts disagree.
 	topPfxRepeat = "10.202.1.0/24"
 	// topPfxTwoRDs is exported by two VRFs from one router. A ranking that
@@ -7798,6 +7805,37 @@ const (
 	// topPfxLocRib is the only route outside in_pre.
 	topPfxLocRib = "10.202.6.0/24"
 )
+
+// peersUp returns a Peer Up for every peer session envs carries routes of, so
+// that those routes are held now: a route whose peer is not up is in no
+// current state.
+func peersUp(envs []*vantagev1.Envelope) []*vantagev1.Envelope {
+	type session struct {
+		collector, router, peer string
+		id                      uint64
+	}
+	seen := map[session]bool{}
+	var ups []*vantagev1.Envelope
+	for _, e := range envs {
+		k := session{e.CollectorId, e.Router.Ip, e.Peer.Ip, e.SessionId}
+		if seen[k] {
+			continue
+		}
+		seen[k] = true
+		ups = append(ups, &vantagev1.Envelope{
+			CollectorId: e.CollectorId,
+			Router:      e.Router,
+			Peer:        e.Peer,
+			SessionId:   e.SessionId,
+			TsRouter:    e.TsRouter,
+			TsCollector: e.TsCollector,
+			Payload: &vantagev1.Envelope_PeerEvent{PeerEvent: &vantagev1.PeerEvent{
+				Kind: vantagev1.PeerEvent_KIND_UP,
+			}},
+		})
+	}
+	return ups
+}
 
 // insertTopL3VPNFixture writes the labeled routes the L3VPN tops dashboard
 // is specified against, through the real RowsFor + Insert path, under
@@ -7862,11 +7900,11 @@ func insertTopL3VPNFixture(t *testing.T, ctx context.Context, ch *ClickHouse) {
 
 	envs := []*vantagev1.Envelope{
 		// Twice inside ONE session, at different times so the two are
-		// distinct rows rather than one replaced by the other, then once
-		// more in a SECOND session. Three observations, two sessions.
+		// distinct rows rather than one replaced by the other, and once in
+		// an EARLIER session. Three observations, two sessions.
 		env(topRouterA, topSessionA1, now.Add(-40*time.Minute), adv(vpn4, topPfxRepeat, topRDa, 24101)),
 		env(topRouterA, topSessionA1, now.Add(-35*time.Minute), adv(vpn4, topPfxRepeat, topRDa, 24101)),
-		env(topRouterA, topSessionA2, now.Add(-10*time.Minute), adv(vpn4, topPfxRepeat, topRDa, 24101)),
+		env(topRouterA, topSessionA0, now.Add(-50*time.Minute), adv(vpn4, topPfxRepeat, topRDa, 24101)),
 
 		// One prefix, two VRFs, one router: two rows, not one.
 		env(topRouterA, topSessionA1, now, adv(vpn4, topPfxTwoRDs, topRDa, 24102)),
@@ -7942,6 +7980,7 @@ func insertTopL3VPNFixture(t *testing.T, ctx context.Context, ch *ClickHouse) {
 		dualEnv(topDualCollectorB, topSessionDualB, now.Add(-19*time.Minute), adv(vpn4, topPfxDualTie, topRDb, 24108)),
 	}
 	envs = append(envs, dual...)
+	envs = append(envs, peersUp(envs)...)
 	for i, ev := range envs {
 		if err := ch.Insert(ctx, mustRowsFor(t, ev, uint64(i+1))); err != nil {
 			t.Fatalf("insert top-l3vpn fixture envelope %d: %v", i, err)
@@ -7949,21 +7988,13 @@ func insertTopL3VPNFixture(t *testing.T, ctx context.Context, ch *ClickHouse) {
 	}
 }
 
-// scopeTopL3VPNToFixtureRouters narrows a tops query to the two routers this
-// fixture owns, by extending the panel's own time filter. testDB is shared,
-// the dashboard has no $router control, and the counts below are claims about
-// this fixture's routes rather than about whatever else the corpus holds.
+// scopeTopL3VPNToFixtureRouters narrows a tops query to the routers this
+// fixture owns. testDB is shared, the dashboard has no $router control, and
+// the counts below are claims about this fixture's routes rather than about
+// whatever else the corpus holds.
 func scopeTopL3VPNToFixtureRouters(t *testing.T, sql string) string {
 	t.Helper()
-	const anchor = "$__timeFilter(ts_collector)"
-	if n := strings.Count(sql, anchor); n != 1 {
-		t.Fatalf("a top-l3vpn query carries %d occurrences of %q, want 1 -- "+
-			"these tests scope to the fixture's routers by extending that "+
-			"filter, and must not do it blind", n, anchor)
-	}
-	return strings.Replace(sql, anchor,
-		anchor+" AND router_ip IN (toIPv6('"+topRouterA+"'), toIPv6('"+topRouterB+
-			"'), toIPv6('"+topRouterDual+"'))", 1)
+	return scopeRouteState(t, sql, topRouterA, topRouterB, topRouterDual)
 }
 
 // topPrefixRow is one row of the committed "Top prefixes" table.
@@ -8011,7 +8042,6 @@ type topRDRow struct {
 	rd       string
 	prefixes uint64
 	routers  uint64
-	sessions uint64
 }
 
 func topRDs(t *testing.T, ctx context.Context, ch *ClickHouse, family, rib string) map[string]topRDRow {
@@ -8026,7 +8056,7 @@ func topRDs(t *testing.T, ctx context.Context, ch *ClickHouse, family, rib strin
 	out := map[string]topRDRow{}
 	for rows.Next() {
 		var r topRDRow
-		if err := rows.Scan(&r.family, &r.rd, &r.prefixes, &r.routers, &r.sessions); err != nil {
+		if err := rows.Scan(&r.family, &r.rd, &r.prefixes, &r.routers); err != nil {
 			t.Fatalf("scan top RD row: %v", err)
 		}
 		out[r.rd] = r
@@ -8139,7 +8169,7 @@ func TestTopL3VPNSeparatesObservationsFromSessions(t *testing.T) {
 	if row.sessions != 2 {
 		t.Errorf("%s sessions = %d, want 2 -- it was seen in %d and %d; 3 "+
 			"means the panel is counting rows and calling them sessions",
-			topPfxRepeat, row.sessions, topSessionA1, topSessionA2)
+			topPfxRepeat, row.sessions, topSessionA1, topSessionA0)
 	}
 	if row.routers != 1 {
 		t.Errorf("%s routers = %d, want 1", topPfxRepeat, row.routers)
@@ -8279,15 +8309,11 @@ func TestTopL3VPNRDsRankByDistinctPrefixes(t *testing.T) {
 	if !ok {
 		t.Fatalf("RD %s is absent from the RD ranking", topRDa)
 	}
-	// 5 since topPfxDual joined. Counting ROWS would now return 10 rather
-	// than the old 6, because the dual-homed route contributes six of them
-	// -- so this assertion is harder than it was, not merely renumbered.
-	if a.prefixes != 5 {
-		t.Errorf("RD %s carries %d prefixes, want 5 (%s, %s, %s, %s, %s) -- "+
-			"10 is what counting rows returns, because %s was seen three "+
-			"times and %s six",
-			topRDa, a.prefixes, topPfxRepeat, topPfxTwoRDs, topPfxWithdrawn,
-			topPfxTwoRouters, topPfxDual, topPfxRepeat, topPfxDual)
+	if a.prefixes != 4 {
+		t.Errorf("RD %s carries %d prefixes, want 4 (%s, %s, %s, %s) -- %s is "+
+			"withdrawn, and counting rows would count %s once for each router",
+			topRDa, a.prefixes, topPfxRepeat, topPfxTwoRDs, topPfxTwoRouters,
+			topPfxDual, topPfxWithdrawn, topPfxTwoRouters)
 	}
 	// 3, and topRouterDual counts ONCE despite two collectors watching it:
 	// uniqExact(router_ip) carries no collector_id and was always honest.
@@ -8349,11 +8375,10 @@ func TestTopL3VPNStatCountsRoutesNotPrefixes(t *testing.T) {
 		&prefixes, &rds, &routers, &withdrawals); err != nil {
 		t.Fatalf("top-l3vpn stat: %v\nSQL:\n%s", err, sql)
 	}
-	// 8 since topPfxDual and topPfxDualTie joined.
-	if prefixes != 8 {
-		t.Errorf("prefixes = %d, want 8 -- distinct (RD, prefix) pairs, and "+
-			"%s is exported by two VRFs; 7 is what counting distinct "+
-			"prefixes returns", prefixes, topPfxTwoRDs)
+	// topPfxWithdrawn is not among them: no router holds it now.
+	if prefixes != 7 {
+		t.Errorf("prefixes = %d, want 7 -- distinct (RD, prefix) pairs held "+
+			"now, and %s is exported by two VRFs", prefixes, topPfxTwoRDs)
 	}
 	if rds != 3 {
 		t.Errorf("rds = %d, want 3 (%s, %s, %s)", rds, topRDa, topRDb, topRDLoc)
@@ -12710,22 +12735,22 @@ func insertRibBrowserFixture(t *testing.T, ctx context.Context, ch *ClickHouse) 
 			adv(vpn4, rbPfxRelabel, rbRDa, rbLabelNew, rbNextHopNew, rbRTa)),
 
 		// One prefix, two VRFs, one router.
-		env(rbRouterA, rbSession1, now, adv(vpn4, rbPfxTwoRDs, rbRDa, 24503, rbNextHopOld, rbRTa)),
-		env(rbRouterA, rbSession1, now, adv(vpn4, rbPfxTwoRDs, rbRDb, 24504, rbNextHopOld, rbRTb)),
+		env(rbRouterA, rbSession2, now, adv(vpn4, rbPfxTwoRDs, rbRDa, 24503, rbNextHopOld, rbRTa)),
+		env(rbRouterA, rbSession2, now, adv(vpn4, rbPfxTwoRDs, rbRDb, 24504, rbNextHopOld, rbRTb)),
 
 		// vpn4 with no extended communities at all: the pre-decoder shape.
-		env(rbRouterA, rbSession1, now, adv(vpn4, rbPfxNoRT, rbRDa, 24505, rbNextHopOld)),
+		env(rbRouterA, rbSession2, now, adv(vpn4, rbPfxNoRT, rbRDa, 24505, rbNextHopOld)),
 
 		// Two route targets on one route.
-		env(rbRouterA, rbSession1, now, adv(vpn4, rbPfxTwoRTs, rbRDb, 24506, rbNextHopOld, rbRTa, rbRTb)),
+		env(rbRouterA, rbSession2, now, adv(vpn4, rbPfxTwoRTs, rbRDb, 24506, rbNextHopOld, rbRTa, rbRTb)),
 
 		// Labeled unicast: no RD.
-		env(rbRouterA, rbSession1, now, adv(lu4, rbPfxLu, "", 24507, rbNextHopOld)),
+		env(rbRouterA, rbSession2, now, adv(lu4, rbPfxLu, "", 24507, rbNextHopOld)),
 
 		// Advertised, then withdrawn, inside one session.
-		env(rbRouterA, rbSession1, now.Add(-20*time.Minute),
+		env(rbRouterA, rbSession2, now.Add(-20*time.Minute),
 			adv(vpn4, rbPfxWithdrawn, rbRDa, 24508, rbNextHopOld, rbRTa)),
-		env(rbRouterA, rbSession1, now.Add(-15*time.Minute), &vantagev1.RouteEvent{
+		env(rbRouterA, rbSession2, now.Add(-15*time.Minute), &vantagev1.RouteEvent{
 			Family: vpn4, Attrs: attrs(rbNextHopOld, rbRTa),
 			VpnWithdrawn: []*vantagev1.VpnPrefix{
 				{Prefix: rbPfxWithdrawn, Rd: rbRDa, Labels: []uint32{rbWithdrawSentinel}},
@@ -12733,7 +12758,7 @@ func insertRibBrowserFixture(t *testing.T, ctx context.Context, ch *ClickHouse) 
 		}),
 
 		// Learned over iBGP: no AS path, so no origin ASN exists to report.
-		env(rbRouterA, rbSession1, now, &vantagev1.RouteEvent{
+		env(rbRouterA, rbSession2, now, &vantagev1.RouteEvent{
 			Family: vpn4,
 			Attrs: &vantagev1.PathAttributes{
 				Origin: 0, NextHop: rbNextHopOld,
@@ -12747,10 +12772,10 @@ func insertRibBrowserFixture(t *testing.T, ctx context.Context, ch *ClickHouse) 
 		}),
 
 		// The only route outside in_pre.
-		locRib(rbRouterA, rbSession1, now, adv(vpn4, rbPfxLocRib, rbRDLoc, 24509, rbNextHopOld, rbRTa)),
+		locRib(rbRouterA, rbSession2, now, adv(vpn4, rbPfxLocRib, rbRDLoc, 24509, rbNextHopOld, rbRTa)),
 
 		// Same prefix and RD from two routers: two rows, not one.
-		env(rbRouterA, rbSession1, now, adv(vpn4, rbPfxTwoRouters, rbRDa, 24510, rbNextHopOld, rbRTa)),
+		env(rbRouterA, rbSession2, now, adv(vpn4, rbPfxTwoRouters, rbRDa, 24510, rbNextHopOld, rbRTa)),
 		env(rbRouterB, rbSessionB, now, adv(vpn4, rbPfxTwoRouters, rbRDa, 24511, rbNextHopOld, rbRTa)),
 	}
 
@@ -12805,6 +12830,7 @@ func insertRibBrowserFixture(t *testing.T, ctx context.Context, ch *ClickHouse) 
 			adv(vpn4, rbPfxDualTie, rbRDa, rbLabelDualLagging, rbNextHopDualLagging, rbRTa)),
 	}
 	envs = append(envs, dual...)
+	envs = append(envs, peersUp(envs)...)
 	for i, ev := range envs {
 		if err := ch.Insert(ctx, mustRowsFor(t, ev, uint64(i+1))); err != nil {
 			t.Fatalf("insert rib-browser fixture envelope %d: %v", i, err)
@@ -12812,21 +12838,13 @@ func insertRibBrowserFixture(t *testing.T, ctx context.Context, ch *ClickHouse) 
 	}
 }
 
-// scopeRibBrowserToFixtureRouters narrows a browser query to the two routers
-// this fixture owns, by extending the panel's own time filter. testDB is
-// shared, the dashboard has no $router control, and every count below is a
-// claim about this fixture rather than about the rest of the corpus.
+// scopeRibBrowserToFixtureRouters narrows a browser query to the routers this
+// fixture owns. testDB is shared, the dashboard has no $router control, and
+// every count below is a claim about this fixture rather than about the rest
+// of the corpus.
 func scopeRibBrowserToFixtureRouters(t *testing.T, sql string) string {
 	t.Helper()
-	const anchor = "$__timeFilter(ts_collector)"
-	if n := strings.Count(sql, anchor); n != 1 {
-		t.Fatalf("a rib-browser query carries %d occurrences of %q, want 1 -- "+
-			"these tests scope to the fixture's routers by extending that "+
-			"filter, and must not do it blind", n, anchor)
-	}
-	return strings.Replace(sql, anchor,
-		anchor+" AND router_ip IN (toIPv6('"+rbRouterA+"'), toIPv6('"+rbRouterB+
-			"'), toIPv6('"+rbRouterDual+"'))", 1)
+	return scopeRouteState(t, sql, rbRouterA, rbRouterB, rbRouterDual)
 }
 
 // rbRouteRow is one row of the committed "Routes" table.
@@ -12839,8 +12857,9 @@ type rbRouteRow struct {
 	originASN string
 	state     string
 	router    string
-	sessions  uint64
 	lastSeen  time.Time
+
+	sessionCurrent uint8
 }
 
 // ribRoutes runs the committed Routes table with $rd, $family and $rib
@@ -12860,7 +12879,7 @@ func ribRoutes(t *testing.T, ctx context.Context, ch *ClickHouse, rd, family, ri
 	for rows.Next() {
 		var r rbRouteRow
 		if err := rows.Scan(&r.family, &r.rd, &r.prefix, &r.label, &r.nextHop,
-			&r.originASN, &r.state, &r.router, &r.sessions, &r.lastSeen); err != nil {
+			&r.originASN, &r.state, &r.router, &r.lastSeen, &r.sessionCurrent); err != nil {
 			t.Fatalf("scan rib route row: %v", err)
 		}
 		out[r.rd+"|"+r.prefix+"|"+r.router] = r
@@ -12968,8 +12987,9 @@ func TestRibBrowserRoutesShowTheNewestLabelAndNextHop(t *testing.T) {
 		t.Errorf("next hop = %q, want %q (the older observation says %q)",
 			got.nextHop, rbNextHopNew, rbNextHopOld)
 	}
-	if got.sessions != 2 {
-		t.Errorf("sessions = %d, want 2", got.sessions)
+	if got.sessionCurrent != 1 {
+		t.Errorf("session_current = %d, want 1: the row is from the newest session",
+			got.sessionCurrent)
 	}
 }
 
@@ -13381,20 +13401,22 @@ func TestRibBrowserStatCountsRoutesNotObservations(t *testing.T) {
 
 	got := ribStat(t, ctx, ch, ".*", ".*", ".*")
 	routes := ribRoutes(t, ctx, ch, ".*", ".*", ".*")
-	if got.routes != uint64(len(routes)) {
-		t.Errorf("the stat reports %d routes and the table renders %d rows -- "+
-			"the two panels are not counting the same thing", got.routes, len(routes))
+	held := 0
+	for _, r := range routes {
+		if r.state == "advertised" && r.sessionCurrent == 1 {
+			held++
+		}
 	}
-	// 14 routes from 23 observations: the eleven this fixture always had
-	// (13 observations), plus rbPfxDualState and rbPfxDualLabel at three
-	// observations each and rbPfxDualTie at four. Each of those three is
-	// ONE route seen by two collectors, so they are also what stops this
-	// assertion passing on a stat that counts observations -- now in three
-	// ways rather than one.
-	if got.routes != 14 {
-		t.Errorf("routes = %d, want 14; this fixture writes 23 observations "+
-			"of 14 routes, and a stat built on count() would say 23",
-			got.routes)
+	if got.routes != uint64(held) {
+		t.Errorf("the stat reports %d routes held and the table shows %d -- "+
+			"the two panels are not counting the same thing", got.routes, held)
+	}
+	// 13 of the 14 routes this fixture writes 23 observations of: the last,
+	// rbPfxWithdrawn, is withdrawn, so the table shows it and the stat does
+	// not count it.
+	if len(routes) != 14 || got.routes != 13 {
+		t.Errorf("the table shows %d routes and the stat counts %d, want 14 and 13",
+			len(routes), got.routes)
 	}
 	if got.vrfs != 3 {
 		t.Errorf("vrfs = %d, want 3 (%s, %s, %s) -- the empty Route "+
@@ -13473,41 +13495,17 @@ func selectedAs(sql, col string) (string, bool) {
 	return strings.TrimSpace(sql[start:end]), true
 }
 
-// Every per-observation column in the Routes table has to be resolved on the
-// SAME clock, and this is asserted against the SQL rather than against a
-// result because the failure it guards is not deterministic. any(next_hop)
-// returns an ARBITRARY row of the group: with two observations it lands on
-// the newest about half the time, so a behavioral test passes on the runs
-// where the wrong function happens to be right. That is worse than no test --
-// it is a green suite over a panel that reports whichever next hop the merge
-// order handed it.
-//
-// The columns listed here are the ones that describe a single observation. A
-// new one added without argMax is a new column that silently reports an
-// arbitrary row, so the test fails on the addition rather than waiting for
-// someone to notice the value moving.
-func TestRibBrowserRoutesResolveEveryObservationColumnOnOneClock(t *testing.T) {
+// Every column of a Routes row has to come from ONE observation. LIMIT 1 BY
+// keeps a whole row; an aggregate beside it would mix two, and any() would
+// pick one at random, which no result-level test can catch reliably.
+func TestRibBrowserRoutesKeepWholeRows(t *testing.T) {
 	sql := panelSQL(t, "l3vpn-rib-browser", "Routes", "A")
-
-	for _, col := range []string{"label", "next_hop", "origin_asn", "state"} {
-		line, ok := selectedAs(sql, col)
-		if !ok {
-			t.Errorf("the Routes table selects no column named %q", col)
-			continue
-		}
-		if !strings.Contains(line, "argMax(") || !strings.Contains(line, "ts_collector") {
-			t.Errorf("the Routes table's %q is not resolved with "+
-				"argMax(..., ts_collector), so it reports an arbitrary "+
-				"observation of the route rather than the newest one:\n%s",
-				col, line)
-		}
+	if !strings.Contains(sql, "LIMIT 1 BY family, rd, prefix, router_ip") {
+		t.Errorf("the Routes table does not keep one row per route:\n%s", sql)
 	}
-	for _, banned := range []string{"any(", "anyLast(", "anyHeavy("} {
+	for _, banned := range []string{"argMax(", "any(", "anyLast(", "anyHeavy(", "GROUP BY"} {
 		if strings.Contains(sql, banned) {
-			t.Errorf("the Routes table uses %s, which returns an arbitrary "+
-				"row of the group -- on a route observed in two sessions it "+
-				"is right roughly half the time, which no result-level test "+
-				"can catch reliably", banned)
+			t.Errorf("the Routes table uses %s, so a row can mix observations", banned)
 		}
 	}
 }
@@ -14933,6 +14931,9 @@ func TestParseFlagPanelsUnionEveryTableThatCarriesFlags(t *testing.T) {
 		derived[cur] = "fed from " + hist + " by a materialized view; unioning it double-counts every flag"
 		derived[cur+"_mv"] = "the materialized view feeding " + cur + ", not a table anyone reads"
 	}
+	for _, view := range []string{"route_unicast_state", "route_vpn_state", "route_evpn_state"} {
+		derived[view] = "a view over " + strings.TrimSuffix(view, "_state") + "_current"
+	}
 	kept := tables[:0]
 	for _, name := range tables {
 		if _, skip := derived[name]; !skip {
@@ -15634,6 +15635,7 @@ func insertSplitViewFixture(t *testing.T, ctx context.Context, ch *ClickHouse) {
 		withdraw(dualCollectorA, splitSessionA, splitPfxWithdrawnByBoth),
 		withdraw(dualCollectorB, splitSessionB, splitPfxWithdrawnByBoth),
 	}
+	envs = append(envs, peersUp(envs)...)
 	for i, e := range envs {
 		if err := ch.Insert(ctx, mustRowsFor(t, e, uint64(i+1))); err != nil {
 			t.Fatalf("insert split-view envelope %d: %v", i, err)
@@ -16536,38 +16538,6 @@ func TestRibBrowserResolvesEveryColumnFromOneCollector(t *testing.T) {
 	}
 }
 
-// TestRibBrowserCountsOneCollectorsSessions pins the third affected
-// column, and the only one of the three that is WRONG ON THE LAB ARCHIVE
-// RIGHT NOW rather than latently.
-//
-// session_id is minted per collector, so uniqExact(session_id) across
-// collectors counts how many collectors watch a router as how many times its
-// transport reset -- the same defect the peer-status pie has, in a
-// different table. Measured on
-// the lab archive on 2026-09-20: 28 sessions across the 14 route groups both
-// collectors hold, where the best single vantage point saw 14.
-func TestRibBrowserCountsOneCollectorsSessions(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
-	ch := requireClickHouse(t, ctx)
-	defer ch.Close()
-	insertRibBrowserFixture(t, ctx, ch)
-
-	routes := ribRoutes(t, ctx, ch, ".*", ".*", ".*")
-	for _, prefix := range []string{rbPfxDualState, rbPfxDualLabel} {
-		got, ok := routes[rbRDa+"|"+prefix+"|dash-rib3"]
-		if !ok {
-			t.Fatalf("the table has no row for %s at all", prefix)
-		}
-		if got.sessions != 1 {
-			t.Errorf("%s: sessions = %d, want 1 -- this router held ONE BMP "+
-				"session and two collectors each minted their own id for "+
-				"their own view of it. 2 reports how many collectors watch "+
-				"this router as how often it reconnected", prefix, got.sessions)
-		}
-	}
-}
-
 // TestRibBrowserRendersOneRowPerRouteWhenCollectorsTie guards the second
 // element of the (observations, collector_id) winner comparison.
 //
@@ -16599,7 +16569,7 @@ func TestRibBrowserRendersOneRowPerRouteWhenCollectorsTie(t *testing.T) {
 	for rows.Next() {
 		var r rbRouteRow
 		if err := rows.Scan(&r.family, &r.rd, &r.prefix, &r.label, &r.nextHop,
-			&r.originASN, &r.state, &r.router, &r.sessions, &r.lastSeen); err != nil {
+			&r.originASN, &r.state, &r.router, &r.lastSeen, &r.sessionCurrent); err != nil {
 			t.Fatalf("scan: %v", err)
 		}
 		if r.prefix == rbPfxDualTie {
@@ -16612,13 +16582,11 @@ func TestRibBrowserRendersOneRowPerRouteWhenCollectorsTie(t *testing.T) {
 	if len(mine) != 1 {
 		t.Fatalf("the table renders %d rows for %s, want exactly 1: %+v. "+
 			"Both collectors saw this route twice, so a winner comparison "+
-			"on the observation count alone is true of both and the route "+
-			"appears twice", len(mine), rbPfxDualTie, mine)
+			"that both satisfy shows the route twice", len(mine), rbPfxDualTie, mine)
 	}
-	if want := strconv.Itoa(rbLabelDualLagging); mine[0].label != want {
-		t.Errorf("label = %q, want %q -- the collectors tie on observations, "+
-			"so the tuple's second element decides and %q sorts after \"c1\"",
-			mine[0].label, want, rbDualCollectorB)
+	if want := strconv.Itoa(rbLabelDualChosen); mine[0].label != want {
+		t.Errorf("label = %q, want %q -- both collectors hold the route now, "+
+			"so the first collector id decides", mine[0].label, want)
 	}
 }
 
@@ -16720,42 +16688,6 @@ func TestTopL3VPNCountsOneCollectorsSessionsAndWithdrawals(t *testing.T) {
 	if got.routers != 1 {
 		t.Errorf("routers = %d, want 1 -- one router, however many "+
 			"collectors watch it", got.routers)
-	}
-}
-
-// TestTopL3VPNRDSessionsCountOneCollectorsView pins the same
-// defect on the sibling table, where `sessions` is the THIRD ranking key.
-//
-// "Top RDs" sums its prefixes' session counts, so a VRF on a dual-homed
-// router inherits the inflation once per prefix rather than once.
-func TestTopL3VPNRDSessionsCountOneCollectorsView(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
-	ch := requireClickHouse(t, ctx)
-	defer ch.Close()
-	insertTopL3VPNFixture(t, ctx, ch)
-
-	byRD := topRDs(t, ctx, ch, ".*", ".*")
-	got, ok := byRD[topRDa]
-	if !ok {
-		t.Fatalf("the table has no row for RD %s at all", topRDa)
-	}
-	// DISTINCT session ids under this RD, not a sum across its prefixes --
-	// the panel's own description says "summed", and it is wrong: the
-	// statement is uniqExact(session_id) over the whole RD group, so a
-	// session carrying three of this RD's prefixes counts once. Derived
-	// that way after the first derivation, made from the description,
-	// disagreed with the shipped panel by three.
-	//
-	// The five that survive the collector choice: topSessionA1, topSessionA2
-	// and topSessionB from the single-collector routers, and topSessionDual1
-	// and 9806 from the dual-homed router's chosen collector. Six is
-	// topSessionDualB, the lagging collector's own id for a session the
-	// router had once.
-	if got.sessions != 5 {
-		t.Errorf("RD %s reports %d distinct sessions, want 5. 6 counts %s's "+
-			"lagging collector's session id as a re-dump the router never "+
-			"performed", topRDa, got.sessions, topPfxDual)
 	}
 }
 
@@ -17593,7 +17525,7 @@ func TestSessionCurrentFlagsSurviveRetention(t *testing.T) {
 	})
 	t.Run("looking-glass/"+lookingGlassStatTitle, func(t *testing.T) {
 		wantRetentionRow(t, "What we know", retentionPanel(t, ctx, ch, "looking-glass", lookingGlassStatTitle, "A"),
-			map[string]string{"routers_advertising": "1", "from_superseded_session": "0"})
+			map[string]string{"routers_advertising": "1", "not_current": "0"})
 	})
 	t.Run("looking-glass-vpn/Covering routes", func(t *testing.T) {
 		wantRetentionRow(t, "Covering routes", retentionPanel(t, ctx, ch, "looking-glass-vpn", "Covering routes", "A"),
@@ -17601,7 +17533,7 @@ func TestSessionCurrentFlagsSurviveRetention(t *testing.T) {
 	})
 	t.Run("looking-glass-vpn/"+lookingGlassVpnStatTitle, func(t *testing.T) {
 		wantRetentionRow(t, "What we know", retentionPanel(t, ctx, ch, "looking-glass-vpn", lookingGlassVpnStatTitle, "A"),
-			map[string]string{"vrfs_carrying_it": "1", "from_superseded_session": "0"})
+			map[string]string{"vrfs_carrying_it": "1", "not_current": "0"})
 	})
 	t.Run("asn-view/Prefixes", func(t *testing.T) {
 		wantRetentionRow(t, "Prefixes", retentionPanel(t, ctx, ch, "asn-view", "Prefixes", "A"),

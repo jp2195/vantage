@@ -618,9 +618,13 @@ runs:
           echo "a default render emitted a ServiceMonitor"; exit 1
         fi
         out="$(helm template v deploy/helm/vantage $base $TLS_CERTS --set metrics.serviceMonitor.enabled=true)"
-        python3 - "$out" <<'PY'
+        # A file, not an argument: the dashboards make the render longer than
+        # Linux lets one argument be.
+        rendered="$(mktemp)"
+        printf '%s\n' "$out" > "$rendered"
+        python3 - "$rendered" <<'PY'
         import sys, yaml
-        docs = [d for d in yaml.safe_load_all(sys.argv[1]) if d]
+        docs = [d for d in yaml.safe_load_all(open(sys.argv[1])) if d]
         svcs = [d for d in docs if d["kind"] == "Service"]
         sms = [d for d in docs if d["kind"] == "ServiceMonitor"]
         if len(sms) != 3:

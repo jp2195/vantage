@@ -103,9 +103,12 @@ func TestEveryCountingDashboardTargetDedups(t *testing.T) {
 	// instead of rows. Lower it when that happens and say which targets left;
 	// do NOT lower it to make an unexplained drop go green, which is the one
 	// thing this guard exists to catch.
-	if examined < 16 {
+	//
+	// It went 16 -> 13 when the L3VPN RIB browser's three panels stopped
+	// reading history: they read route_vpn_state, which is one row per route.
+	if examined < 13 {
 		t.Fatalf("examined %d targets that both read a ReplacingMergeTree table "+
-			"and use a duplication-sensitive aggregate, want at least 16 -- "+
+			"and use a duplication-sensitive aggregate, want at least 13 -- "+
 			"the walk is not finding what ships", examined)
 	}
 }

@@ -28,8 +28,8 @@ loopback except the two collectors' BMP listeners, and do not move this one:
   re-advertised, and how long they stay away.
 - **Parse anomalies** — which quirk fired, on which platform, in which table, and
   when it started.
-- **Looking glass** and **L3VPN looking glass** — the covering route for one
-  prefix, scoped to a live session rather than to the whole archive.
+- **Looking glass** and **L3VPN looking glass** — the covering routes for one
+  address, as each router holds them now.
 - **ASN view** and **Top L3VPN prefixes** — who originates what, and which VRFs
   carry the most.
 - **L3VPN RIB browser** — what each router advertises inside each VRF: the MPLS
@@ -44,6 +44,48 @@ no route panel mixes them. Fleet health carries the variable too, but its
 session, peer-event and stats-report panels do not read it. The link-state
 dashboards and Parse anomalies have no `rib` variable and read every RIB
 view.
+
+The looking glasses, ASN view, Top L3VPN prefixes and the L3VPN RIB browser
+show the routing table as it is now, so the time picker does not change them: a
+route announced once, months ago, and held since is there. The exceptions are
+the `sessions`, `observations` and `withdrawals` columns of Top L3VPN prefixes,
+which count over the time range. The churn dashboards, Parse anomalies and most
+of Fleet health are about the time range.
+
+## Reading the routing table with SQL
+
+Those dashboards read four views, and so can you:
+
+| View | One row for |
+| --- | --- |
+| `route_unicast_state` | each unicast route a peer's sessions have reported |
+| `route_vpn_state` | each labeled route |
+| `route_evpn_state` | each EVPN route |
+| `live_peers` | each peer whose BGP session is up |
+
+The route views have every column of the matching route table, the newest
+observation of each route, and three more columns:
+
+- `is_live`: the router holds the route now. This is the filter for most
+  questions.
+- `session_current`: the row came in the BGP session the peer has now. It is 0
+  for a route left over from an ended session or a peer that is down, which BMP
+  never withdraws.
+- `last_beat`: when the collector that reported the row was last heard from. A
+  collector that has stopped leaves its last view in place, so a reader that
+  must not act on old routes should put a limit on this.
+
+```sql
+SELECT router_sysname, peer_ip, next_hop, as_path
+FROM vantage.route_unicast_state
+WHERE is_live AND prefix = '203.0.113.0/24' AND rib = 'in_post';
+```
+
+Two collectors that watch one router each report its routes, so such a route is
+two rows. The `*_current` tables behind these views change with the schema
+version; the views' columns are kept.
+
+## Prometheus panels
 
 Fleet health's two lag panels read from Prometheus rather than ClickHouse,
 because a question about data that never arrived cannot be answered by
