@@ -1657,6 +1657,10 @@ func cmdQueryRoutes(args []string) error {
 	if err != nil {
 		return fmt.Errorf("-peer: %w", err)
 	}
+	pfx, err := query.CanonicalPrefix(*prefix)
+	if err != nil {
+		return fmt.Errorf("-prefix %w", err)
+	}
 	origin, err := parseASNFlag("origin-asn", *originASN)
 	if err != nil {
 		return err
@@ -1673,7 +1677,7 @@ func cmdQueryRoutes(args []string) error {
 	defer closeFn()
 
 	out, err := src.Routes(ctx, RouteQuery{
-		Prefix: *prefix, Covers: *covers,
+		Prefix: pfx, Covers: *covers,
 		Router: routerAddr, Peer: peerAddr, PeerRD: *peerRD, RIB: *rib,
 		OriginASN: origin, ThroughASN: through, Community: *community,
 	})
@@ -1825,11 +1829,15 @@ func (f lsFlags) query(node, localNode, remoteNode, prefix, covers string) (LSQu
 	if err != nil {
 		return LSQuery{}, fmt.Errorf("-peer: %w", err)
 	}
+	pfx, err := query.CanonicalPrefix(prefix)
+	if err != nil {
+		return LSQuery{}, fmt.Errorf("-prefix %w", err)
+	}
 	return LSQuery{
 		Router: router, Peer: peer, PeerRD: *f.peerRD, RIB: *f.rib, Collector: *f.collector,
 		Protocol: *f.protocol, Area: *f.area, ASN: *f.asn,
 		Node: node, LocalNode: localNode, RemoteNode: remoteNode,
-		Prefix: prefix, Covers: covers,
+		Prefix: pfx, Covers: covers,
 		State: *f.state,
 	}, nil
 }

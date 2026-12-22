@@ -758,6 +758,40 @@ func checkRIB(v string) error {
 		strings.Join(RIBNames(), ", "))
 }
 
+// CanonicalPrefix checks a prefix somebody typed and returns the spelling the
+// tables store. "" is "not asked for" and stays "".
+//
+// Every exact prefix match in this package compares text with what the
+// collector wrote, so anything a router could not have advertised -- a word, a
+// bare address, an address with host bits set -- matches no row and comes back
+// as an empty answer, which reads as "nobody has this route". Callers that
+// take a prefix from a person (the API's prefix=, the CLI's -prefix) refuse it
+// with this error, under their own name for the parameter. The spelling
+// matters for the same reason: 2001:DB8::/32 has to find 2001:db8::/32.
+//
+// The error does not quote the value back; see the API's covers parameter.
+func CanonicalPrefix(raw string) (string, error) {
+	if raw == "" {
+		return "", nil
+	}
+	if _, err := netip.ParseAddr(raw); err == nil {
+		return "", errors.New("is an address with no length -- add one (/32 or " +
+			"/128 for a host route), or use covers to find the routes that " +
+			"contain the address")
+	}
+	pfx, err := netip.ParsePrefix(raw)
+	if err != nil {
+		return "", errors.New("is not a network in CIDR form, such as " +
+			"10.77.0.0/24 or 2001:db8::/32")
+	}
+	if pfx != pfx.Masked() {
+		return "", errors.New("has bits set after its length, so no route can " +
+			"match it -- send the network address, such as 10.77.0.0/24 for " +
+			"10.77.0.5/24")
+	}
+	return pfx.String(), nil
+}
+
 // checkCovers validates the prefix/covers pair every route filter carries:
 // that the two were not asked for together, and that Covers is an address
 // this package can turn into one. endpoint names, in the message, where

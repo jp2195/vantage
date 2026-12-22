@@ -148,9 +148,13 @@ still dumping:
 ```
 
 That is expected during a dump, not a bug — the answer is telling you it is
-partial. If it stays `dumping` indefinitely, that is a real symptom: check
-whether `vantage_collector_bmp_messages_total{type="route_monitoring"}` on the
-collector is still climbing for that session.
+partial. It clears when the router sends End-of-RIB for that family, or ten
+minutes after the peer came up: many routers, IOS-XE and NX-OS among them,
+never send the marker for the dump that starts a BMP session. A table that
+takes longer than ten minutes to arrive therefore reads `complete` too early.
+To see whether a session is still sending, check whether
+`vantage_collector_bmp_messages_total{type="route_monitoring"}` on the
+collector is still climbing.
 
 **3. A RIB walk is pinned to the session that is current right now — an
 older session's archived routes are not merged in, even though they're

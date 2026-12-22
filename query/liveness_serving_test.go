@@ -58,7 +58,8 @@ func insertServingFixture(t *testing.T, ctx context.Context, q *Q) []servingCase
 		c.prefix = fmt.Sprintf("10.252.%d.0/24", i+1)
 		router, peer := c.router.String(), c.peer.String()
 
-		livenessPeer(t, ctx, q, c.collector, router, peer, c.sid, "up")
+		// Up just now, so the families with no End-of-RIB are still dumping.
+		livenessPeerAt(t, ctx, q, c.collector, router, peer, c.sid, "up", time.Now())
 		started := time.Unix(0, int64(c.sid)).Add(-time.Second)
 		if c.restarted {
 			started = started.Add(2 * time.Second)
