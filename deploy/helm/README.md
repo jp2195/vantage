@@ -9,12 +9,12 @@ you point it at one you run.
 Each release publishes the chart to GitHub Container Registry as
 `oci://ghcr.io/jp2195/charts/vantage`, with the NATS subchart bundled in the
 package, so installing it needs no `helm repo add`, no dependency fetch and
-no clone of this repository. The commands below pin `--version 0.1.0`; use
+no clone of this repository. The commands below pin `--version 0.2.0`; use
 the newest version on the
 [Releases page](https://github.com/jp2195/vantage/releases). To see every
 value the chart takes, with its default and the comments explaining it:
 
-    helm show values oci://ghcr.io/jp2195/charts/vantage --version 0.1.0
+    helm show values oci://ghcr.io/jp2195/charts/vantage --version 0.2.0
 
 The examples below install a release named `vantage` into a namespace named
 `vantage`, and keep your settings in a values file called `my-values.yaml`.
@@ -48,7 +48,7 @@ document are the same for both; the differences that reach an install are:
 
     # NATS mutual TLS is on by default and the chart generates no keys.
     # gen-certs.sh comes from the release's tag; see "NATS TLS" below.
-    curl -fsSLO https://raw.githubusercontent.com/jp2195/vantage/v0.1.0/deploy/nats-tls/gen-certs.sh
+    curl -fsSLO https://raw.githubusercontent.com/jp2195/vantage/v0.2.0/deploy/nats-tls/gen-certs.sh
     bash gen-certs.sh --release vantage --namespace vantage
     kubectl apply -n vantage -f nats-tls/secrets.yaml
 
@@ -64,7 +64,7 @@ document are the same for both; the differences that reach an install are:
         writerSecret: vantage-vantage-nats-writer-tls
     EOF
 
-    helm install vantage oci://ghcr.io/jp2195/charts/vantage --version 0.1.0 \
+    helm install vantage oci://ghcr.io/jp2195/charts/vantage --version 0.2.0 \
       --namespace vantage \
       -f my-values.yaml \
       --wait --wait-for-jobs --timeout 10m
@@ -323,9 +323,10 @@ ClickHouse merges parts, not at once; see "Retention" in
 [`docs/deploying.md`](../../docs/deploying.md#retention).
 
 Set `schemaJob.apply=false` if your database is managed by a team that will
-not grant a workload chart DDL rights. Then apply the same files yourself, in
-the Job's order, before upgrading vantage: `deploy/clickhouse/schema.sql`,
-each `deploy/clickhouse/migrations/*.sql` in order, the retention TTL (see
+not grant a workload chart DDL rights. Then apply the same files yourself
+before installing or upgrading vantage: `deploy/clickhouse/schema.sql` to a new
+database, or each `deploy/clickhouse/migrations/*.sql` an existing one needs, in
+order; then the retention TTL (see
 "Retention" in `docs/deploying.md`; `retention.days` does nothing with the
 Job off), then `deploy/clickhouse/asnames.sql` and `asnames_meta.sql`. The daemons never
 create tables; they refuse to start against a database whose schema is behind
@@ -893,7 +894,7 @@ from the registry, download it from the tag of the release you install; it
 is a self-contained bash script that needs only `openssl` (1.1.1 or newer;
 see `deploy/nats-tls/README.md` for macOS), `base64`, `tr` and `mktemp`:
 
-    curl -fsSLO https://raw.githubusercontent.com/jp2195/vantage/v0.1.0/deploy/nats-tls/gen-certs.sh
+    curl -fsSLO https://raw.githubusercontent.com/jp2195/vantage/v0.2.0/deploy/nats-tls/gen-certs.sh
     bash gen-certs.sh --release vantage --namespace vantage
     kubectl apply -n vantage -f nats-tls/secrets.yaml
 

@@ -97,9 +97,11 @@ CREATE DATABASE IF NOT EXISTS vantage;
 -- deploy/clickhouse/migrations/, which holds one file per version step after
 -- the version 1 baseline (001 takes 1 to 2, and so on), each
 -- carrying its change and its own conditional version row. Apply the ones
--- the database needs, in lexical order, after this file; the Helm chart's
--- schema Job does exactly that on every install and upgrade.
--- docs/deploying.md covers applying them by hand. Until they have run, a
+-- the database needs, in lexical order, and not this file first: ClickHouse
+-- resolves the views below against the tables that are there, and fails on
+-- those of an older version. The Helm chart's schema Job migrates an older
+-- database before it applies this file. docs/deploying.md covers applying
+-- the migrations by hand. Until they have run, a
 -- database built by an older shape keeps its own version and the writer and
 -- the API refuse to start against it, which is the outcome to want.
 --

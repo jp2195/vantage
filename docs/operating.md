@@ -446,6 +446,47 @@ DELETE FROM vantage.collector_beats       WHERE collector_id = {collector:String
 
 ## Upgrades
 
+### From 0.1 to 0.2
+
+Release 0.2.0 needs schema version 3; every 0.1 release used version 2. The
+migration adds columns and views, and keeps the data.
+
+**With the chart**, `helm upgrade` does it all: the schema Job runs the
+migration, the new writer and API restart until it has finished, and the
+collectors restart with the rest. Pass `--wait --wait-for-jobs`, as below.
+
+**Without the chart**, or with `schemaJob.apply=false`:
+
+1. Stop `vantage-writer` and `vantage-api`.
+2. Apply `deploy/clickhouse/migrations/002-route-identity.sql`, and not the new
+   `schema.sql` (see "Applying the schema" in `docs/deploying.md`).
+3. Start the 0.2.0 writer and API, then restart **every collector** on 0.2.0.
+
+There is no way back to 0.1 on a migrated database, because the 0.1 daemons
+refuse schema version 3. Back the database up first if you may need one.
+
+What to expect afterward:
+
+- Routers reconnect when the collectors restart, and send their tables again.
+  Until one has, its VRF peers are listed without their VRF. History keeps what
+  it was stored with, so two VRF peers that share an address stay merged in
+  rows from before the upgrade.
+- Import the Grafana dashboards again. The new ones read views that version 3
+  adds, and some columns have new names.
+- `prefix=` must be a network, such as `192.0.2.0/24`. A bare address, or a
+  prefix with host bits set, is now a 400 where it was an empty list. Use
+  `covers=` for an address.
+- `/v1/routes/history` returns 1000 rows unless `limit=` says otherwise.
+- One query may take 30 seconds and 4 GiB, and ten may run at once. Past that
+  the API answers 422 or 503. `query_timeout`, `max_query_memory_bytes` and
+  `max_concurrent_queries` change it.
+- A pagination cursor from before the upgrade is refused. Start the walk again.
+
+The API can now use a ClickHouse login that cannot write; see
+`docs/deploying.md`. It is optional.
+
+### Every upgrade
+
 **Dev stack.** `docker compose -f docker-compose.dev.yml up --build -d`
 rebuilds and replaces images in place. The schema is applied only to an
 empty ClickHouse volume (`docker-entrypoint-initdb.d` semantics — see
@@ -462,9 +503,9 @@ migration under `deploy/clickhouse/migrations/`.
   Helm 4 — a failing schema Job can leave `helm upgrade` reporting success
   against a database that never received the schema. If your database's owner will not grant this chart DDL
   rights, set `schemaJob.apply=false` and apply the files yourself before
-  upgrading, in order: `schema.sql`, then each migration the database
-  needs, then the two dictionary files (see "Applying the schema" in
-  `docs/deploying.md`).
+  upgrading: each migration the database needs, in order, then the two
+  dictionary files (see "Applying the schema" in `docs/deploying.md`).
+  `schema.sql` is for a new database.
 - NATS mutual TLS is on by default (`nats.tls.enabled: true`), and the
   render fails until you choose: supply certificates
   (`deploy/nats-tls/gen-certs.sh` or `nats.tls.issuerRef`), or opt out
@@ -491,13 +532,12 @@ migration under `deploy/clickhouse/migrations/`.
   images carry the release version (`X.Y.Z`, which the chart's empty
   `images.*.tag` resolves to through its `appVersion`) and the commit's
   short SHA; images you build with `make push-images` carry the short SHA.
-  Either way an upgrade can be rolled back by pointing `images.*.tag` (or
-  the chart version) at the previous one rather than by guessing which
-  build is "currently" deployed. See "Images" in `docs/deploying.md`.
+  Either way an upgrade that did not change the schema version can be rolled
+  back by pointing `images.*.tag` (or the chart version) at the previous one
+  rather than by guessing which build is "currently" deployed. See "Images" in `docs/deploying.md`.
 - Both `vantage-writer` and `vantage-api` refuse to start against a schema
   version other than the one they were built for, rather than guessing at a
-  shape they were not compiled against. Read directly from the writer's own
-  check (`sink/clickhouse.go`), this is the exact refusal:
+  shape they were not compiled against. This is the refusal:
 
   ```
   clickhouse: schema version %d, this binary expects %d -- refusing to insert into an unexpected shape
@@ -505,11 +545,9 @@ migration under `deploy/clickhouse/migrations/`.
 
   A stalled or skipped schema Job therefore does not corrupt data — it
   shows up immediately as both daemons crash-looping, which is the intended
-  loud failure over a silent one. This message was read from source, not
-  triggered against a live cluster; see `docs/deploying.md`'s "It creates;
+  loud failure over a silent one. See `docs/deploying.md`'s "It creates;
   it does not migrate" section for the recreate-vs-migrate decision that
   produces it.
 
-Not yet exercised end to end: the Helm rollback flow above, and the exact
-log and event shape of the schema-mismatch crash loop under Kubernetes.
-Both follow from the code and from `deploy/helm/README.md`.
+Not yet exercised end to end: the Helm rollback flow above. It follows from
+the code and from `deploy/helm/README.md`.

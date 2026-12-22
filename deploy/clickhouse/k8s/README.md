@@ -109,7 +109,7 @@ below use a throwaway probe pod for exactly that reason.
   download it from the tag of the vantage release you install:
 
   ```bash
-  curl -fsSLO https://raw.githubusercontent.com/jp2195/vantage/v0.1.0/deploy/clickhouse/k8s/clickhouse-values.yaml
+  curl -fsSLO https://raw.githubusercontent.com/jp2195/vantage/v0.2.0/deploy/clickhouse/k8s/clickhouse-values.yaml
   ```
 
   The commands below read it from the current directory; from a clone, use
@@ -280,7 +280,7 @@ generates no keys, so the render fails without them. The script comes from
 the release's tag (from a clone, run `deploy/nats-tls/gen-certs.sh`):
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/jp2195/vantage/v0.1.0/deploy/nats-tls/gen-certs.sh
+curl -fsSLO https://raw.githubusercontent.com/jp2195/vantage/v0.2.0/deploy/nats-tls/gen-certs.sh
 bash gen-certs.sh --release vantage --namespace "$NS"
 kubectl apply -n "$NS" -f nats-tls/secrets.yaml
 ```
@@ -291,7 +291,7 @@ newest version on the
 see "Installing from source" in `deploy/helm/README.md`):
 
 ```bash
-helm install vantage oci://ghcr.io/jp2195/charts/vantage --version 0.1.0 \
+helm install vantage oci://ghcr.io/jp2195/charts/vantage --version 0.2.0 \
   --namespace "$NS" \
   --set clickhouse.externalHost="$CH_SVC" \
   --set clickhouse.existingSecret=vantage-clickhouse-external \

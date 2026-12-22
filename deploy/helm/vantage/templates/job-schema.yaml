@@ -60,13 +60,36 @@ spec:
               clickhouse-client --host "$CH_HOST" --port "$CH_PORT" --user "$CH_USER" \
                 --password "$CH_PASS" \
                 --query "CREATE DATABASE IF NOT EXISTS $CH_DB"
+              # BEGIN schema
+              ch() {
+                clickhouse-client --host "$CH_HOST" --port "$CH_PORT" --user "$CH_USER" \
+                  --password "$CH_PASS" --database "$CH_DB" "$@"
+              }
+              want="{{ include "vantage.expectedSchemaVersion" . }}"
+              have=0
+              exists=$(ch --query "EXISTS TABLE $CH_DB.schema_version")
+              if [ "$exists" = 1 ]; then
+                have=$(ch --query "SELECT max(version) FROM $CH_DB.schema_version")
+              fi
+              # A database an older version created is migrated before
+              # 000-schema.sql is applied, not after: ClickHouse resolves the
+              # query of a CREATE VIEW IF NOT EXISTS even when the view is
+              # there, so a view of the new shape fails against the old
+              # tables.
+              if [ "$have" -gt 0 ] && [ "$have" -lt "$want" ]; then
+                echo "migrating from schema version $have to $want"
+                for f in $(ls /schema/*.sql | sort); do
+                  [ "$f" != /schema/000-schema.sql ] || continue
+                  echo "applying $f"
+                  ch --multiquery < "$f"
+                done
+              fi
               # Lexical order is application order: 000-schema.sql, then each
-              # migration in turn.
+              # migration in turn, which changes nothing on a database that
+              # has them.
               for f in $(ls /schema/*.sql | sort); do
                 echo "applying $f"
-                clickhouse-client --host "$CH_HOST" --port "$CH_PORT" --user "$CH_USER" \
-                  --password "$CH_PASS" --database "$CH_DB" \
-                  --multiquery < "$f"
+                ch --multiquery < "$f"
               done
               # THE JOB MUST NOT REPORT SUCCESS FOR A DATABASE IT DID NOT
               # ACTUALLY MOVE. Everything above is idempotent by design --
@@ -86,16 +109,14 @@ spec:
               # 000-schema.sql (see vantage.expectedSchemaVersion in
               # _helpers.tpl), not restated here, so it cannot drift from the
               # DDL it is checking.
-              want="{{ include "vantage.expectedSchemaVersion" . }}"
-              got=$(clickhouse-client --host "$CH_HOST" --port "$CH_PORT" --user "$CH_USER" \
-                --password "$CH_PASS" --database "$CH_DB" \
-                --query "SELECT max(version) FROM $CH_DB.schema_version")
+              got=$(ch --query "SELECT max(version) FROM $CH_DB.schema_version")
               if [ "$got" != "$want" ]; then
                 echo "SCHEMA VERSION MISMATCH: applied every file in /schema and the database reports version '$got', but this chart's own 000-schema.sql establishes version $want." >&2
                 echo "Nothing above failed, because every statement here is idempotent -- so this almost always means the migration that moves an existing database to $want is not in this chart. Check that /schema holds a migration for every version step, and run 'make sync-helm-schema' in the vantage repository if the chart's copies are stale." >&2
                 exit 1
               fi
               echo "schema version verified: $got"
+              # END schema
 
               # History retention, from retention.days (see
               # vantage.retentionScript in _helpers.tpl). Only the ten
