@@ -7,6 +7,8 @@ import ScreenHeader from '@/components/ScreenHeader.vue'
 import CodeText from '@/components/CodeText.vue'
 import ResultMeta from '@/components/ResultMeta.vue'
 import ScopePicker from '@/components/ScopePicker.vue'
+import Notice from '@/components/Notice.vue'
+import { readTerm } from '@/lib/searchTerm'
 import { useAsNames, useTopology, type TopologyScope } from '@/api/queries'
 import {
   asNamesNotice,
@@ -65,8 +67,9 @@ const WINDOWS = [
 
 const mode = ref<Mode>('prefix')
 const term = ref('')
-const covers = ref(false)
 const inPath = ref(false)
+/** What is wrong with the term as typed, when no graph can be drawn for it. */
+const problem = ref<string>()
 
 const family = ref<Family>('unicast')
 const windowHours = ref(24)
@@ -113,6 +116,7 @@ function setMode(m: Mode) {
   if (mode.value === m) return
   mode.value = m
   scope.value = undefined
+  problem.value = undefined
   selectedAsn.value = undefined
   // The URL is left alone: it names the last graph DRAWN, and switching the
   // form's shape draws nothing. Rewriting it here would replace that graph's
@@ -177,7 +181,7 @@ function applyQuery() {
   const q = route.query
   const seededMode = asString(q.mode)
   mode.value = seededMode === 'asn' || seededMode === 'peer' ? seededMode : 'prefix'
-  covers.value = q.covers === '1'
+  problem.value = undefined
   inPath.value = q.inPath === '1'
   const seededFamily = asString(q.family)
   family.value = FAMILIES.find((f) => f.key === seededFamily)?.key ?? 'unicast'
@@ -192,13 +196,21 @@ function applyQuery() {
 function submit(opts: { fromUrl?: boolean } = {}) {
   const v = term.value.trim()
   if (!v) return
+  // Drawing is offered for a prefix and an AS; peer mode has no term.
+  const read = readTerm(mode.value === 'asn' ? 'asn' : 'prefix', v)
+  if ('problem' in read) {
+    problem.value = read.problem
+    scope.value = undefined
+    return
+  }
+  problem.value = undefined
+  term.value = read.question.term
   if (mode.value === 'prefix') {
     // Never both: prefix= and covers= are mutually exclusive on this endpoint
-    // (a request carrying both is a 400), so the checkbox replaces the
-    // parameter rather than adding one.
-    scope.value = covers.value ? { covers: v } : { prefix: v }
+    // (a request carrying both is a 400). Which one is the term's to say.
+    scope.value = read.question.covers ? { covers: read.question.term } : { prefix: read.question.term }
   } else {
-    const asn = Number(v)
+    const asn = Number(read.question.term)
     // origin_asn= is "what this AS originates"; through_asn= is "what crosses
     // it, origin included". Two different questions, and for a transit-only
     // AS the first answers with nothing.
@@ -412,9 +424,11 @@ watch(family, () => {
         <input
           v-model="term"
           class="term mono"
-          :placeholder="mode === 'prefix' ? '10.10.1.0/24' : '65001'"
+          :aria-label="mode === 'prefix' ? 'Prefix or address' : 'AS number'"
+          :aria-invalid="problem !== undefined || undefined"
+          :placeholder="mode === 'prefix' ? '10.10.1.0/24 or 10.10.1.1' : '65001'"
         />
-        <label v-if="mode === 'prefix'"><input v-model="covers" type="checkbox" /> covering</label>
+        <span v-if="mode === 'prefix'" class="hint">An address finds every prefix covering it.</span>
         <label v-else><input v-model="inPath" type="checkbox" /> in path</label>
         <button type="submit" class="btn primary">Draw</button>
       </template>
@@ -447,12 +461,13 @@ watch(family, () => {
          every route in the archive as one graph" -- and an empty graph pane
          rendered before a scope exists would claim this scope reaches no AS,
          about a question nobody asked. -->
-    <p v-if="!scope" class="empty-state">
+    <Notice v-if="problem" tone="bad" role="alert" data-term-problem>{{ problem }}</Notice>
+    <p v-else-if="!scope" class="empty-state">
       Name a prefix, an AS, or a router and peer, to draw the graph their routes form.
     </p>
 
     <template v-else>
-      <p v-if="error" class="error" role="alert">{{ error.message }}</p>
+      <Notice v-if="error" tone="bad" class="error" role="alert">{{ error.message }}</Notice>
       <!-- Not gated on isPending. A scope is set and nothing failed, so the
            only honest thing to say about "no answer yet" is that one is
            coming; gating this on the flag left a fifth state -- silence --
@@ -676,6 +691,7 @@ h1 { margin: 0; font: 600 var(--text-page) var(--font-ui); color: var(--ink); }
   padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface);
 }
 .scope { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.hint { font: 400 var(--text-sm) var(--font-ui); color: var(--muted); }
 .scope input.term { min-width: 260px; }
 .scope label { font: 400 var(--text-sm) var(--font-ui); color: var(--muted); display: flex; gap: 5px; align-items: center; }
 

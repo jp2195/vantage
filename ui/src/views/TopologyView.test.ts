@@ -302,14 +302,22 @@ describe('TopologyView', () => {
 
   it('sends a prefix search as prefix=, and a covering one as covers=', async () => {
     // The two are mutually exclusive on the wire (the endpoint 400s on both),
-    // so the checkbox has to REPLACE the parameter rather than add one.
+    // so the term's own form picks one: a prefix, or an address to cover.
     const w = mount(TopologyView)
     await search(w, { term: '10.10.1.0/24' })
     expect(scopeRef?.value).toEqual({ prefix: '10.10.1.0/24' })
 
     const covering = mount(TopologyView)
-    await search(covering, { term: '10.10.1.1', toggle: true })
+    await search(covering, { term: '10.10.1.1' })
     expect(scopeRef?.value).toEqual({ covers: '10.10.1.1' })
+  })
+
+  it('draws nothing for a term it cannot read, and says why without API parameter names', async () => {
+    const w = mount(TopologyView)
+    await search(w, { mode: 'asn', term: 'word' })
+    expect(scopeRef?.value).toBeUndefined()
+    expect(w.get('[data-term-problem]').text()).toMatch(/“word” is not an AS number/)
+    expect(w.text()).not.toContain('origin_asn')
   })
 
   it('sends an ASN search as origin_asn=, and an in-path one as through_asn=', async () => {

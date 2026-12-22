@@ -1,5 +1,6 @@
 import { RouterLinkStub, type VueWrapper, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { formatClock } from '@/lib/formatClock'
 import { nextTick, reactive, ref } from 'vue'
 import routes from '@/api/fixtures/routes.json'
 import history from '@/api/fixtures/routes-history.json'
@@ -31,6 +32,7 @@ let routesFixture: unknown = routes
 let historyRows: unknown[] = history.data
 let findRoutesError: unknown = undefined
 let historyError: unknown = undefined
+let historyPending = false
 
 // The captured /v1/topology answer, off the wire (fixtures/README.md). Its
 // unicast graph is this lab's real one and its vpn and evpn members are the
@@ -110,7 +112,7 @@ vi.mock('@/api/queries', () => ({
     sinceRef = since
     return {
       data: ref({ data: historyRows, meta: history.meta }),
-      isPending: ref(false),
+      isPending: ref(historyPending),
       isLoading: ref(false),
       error: ref(historyError),
     }
@@ -610,7 +612,7 @@ describe('LookingGlassView', () => {
     await nextTick()
     await nextTick()
 
-    expect(filtersRef?.value).toEqual({ prefix: '10.255.0.3' })
+    expect(filtersRef?.value).toEqual({ covers: '10.255.0.3' })
   })
 
   it('orders history on the collector clock, not the router clock', async () => {
@@ -910,7 +912,7 @@ describe('LookingGlassView', () => {
     // Changes tab would then answer confidently about the wrong thing.
     freshState()
     const w = mount(LookingGlassView)
-    await runSearch(w, { mode: 'prefix', term: '10.97.1.5', toggle: true })
+    await runSearch(w, { mode: 'prefix', term: '10.97.1.5' })
     expect(filtersRef?.value).toEqual({ covers: '10.97.1.5' })
     expect(historyPrefixRef?.value).toBeUndefined()
   })
@@ -1315,6 +1317,30 @@ it('floors the Paths table where every header fits its column', async () => {
   expect(crampedAt(columns, floor!, { prefix: 122 })).toEqual([])
 })
 
+describe('LookingGlassView changes tab', () => {
+  it('does not say nothing changed before an answer has landed', async () => {
+    freshState()
+    historyRows = []
+    historyPending = true
+    const w = mount(LookingGlassView)
+    await runSearch(w, { term: '10.91.0.0/16' })
+    await w.get('[data-tab="diff"]').trigger('click')
+    historyPending = false
+    expect(w.text()).toContain('loading…')
+    expect(w.text()).not.toContain('No changes')
+  })
+
+  it('shows times the way every other screen does, not as the wire writes them', async () => {
+    freshState()
+    const w = mount(LookingGlassView)
+    await runSearch(w, { term: '10.91.0.0/16' })
+    await w.get('[data-tab="diff"]').trigger('click')
+    const row = w.get('[data-history-row]')
+    expect(row.text()).toContain(formatClock(row.attributes('data-ts')!))
+    expect(row.text()).not.toContain(row.attributes('data-ts')!)
+  })
+})
+
 describe('LookingGlassView reads the term, not only the button', () => {
   // A term that is unmistakably one kind is searched as that kind, so
   // "AS65002" typed with Prefix pressed is an origin-AS search rather than
@@ -1332,11 +1358,28 @@ describe('LookingGlassView reads the term, not only the button', () => {
     expect(on).toBe(MODE_INDEX[pressed])
   })
 
-  // An address alone is left as typed: exact host prefix or every prefix
-  // covering it is the operator's call, made with the Covering box.
-  it('leaves a bare address in prefix mode as an exact search', async () => {
+  // The archive holds the prefix as a network, so the term as typed matched
+  // nothing and the screen said "no rows matched" for a route it was holding.
+  it('searches the network a prefix with host bits is in, and shows it', async () => {
     const w = mount(LookingGlassView)
-    await runSearch(w, { term: '10.255.0.2' })
-    expect(filtersRef?.value).toEqual({ prefix: '10.255.0.2' })
+    await runSearch(w, { term: '10.91.1.5/24' })
+    expect(filtersRef?.value).toEqual({ prefix: '10.91.1.0/24' })
+    expect((w.get('.query input.mono').element as HTMLInputElement).value).toBe('10.91.1.0/24')
+  })
+
+  it.each([
+    ['prefix', 'notaprefix'],
+    ['asn', 'word'],
+    ['community', 'junk'],
+  ] as const)('asks nothing for the %s term %s, and says why', async (mode, term) => {
+    const w = mount(LookingGlassView)
+    await runSearch(w, { term: '10.91.0.0/16' })
+    await runSearch(w, { mode, term })
+    expect(filtersRef?.value).toBeUndefined()
+    expect(w.get('[data-term-problem]').text()).toContain(term)
+    expect(w.text()).not.toContain('no rows matched')
+    // And the next good search clears it.
+    await runSearch(w, { term: '10.91.0.0/16' })
+    expect(w.find('[data-term-problem]').exists()).toBe(false)
   })
 })

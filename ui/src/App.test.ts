@@ -147,6 +147,20 @@ describe('App boot sequence', () => {
   })
 })
 
+describe('App sign-out', () => {
+  it('forgets the token and starts over', async () => {
+    sessionStorage.setItem('vantage.token', 'tok-stored')
+    stubAuthConfig('token')
+    const reload = vi.fn()
+    vi.stubGlobal('location', { ...window.location, reload })
+    const wrapper = mountApp()
+    await flushPromises()
+    await wrapper.get('[data-sign-out]').trigger('click')
+    expect(sessionStorage.getItem('vantage.token')).toBeNull()
+    expect(reload).toHaveBeenCalledOnce()
+  })
+})
+
 describe('App boot failure', () => {
   // The failure this screen originally shipped with: resolveAuth rejects, auth stays
   // undefined, both template branches are false, and the operator gets a

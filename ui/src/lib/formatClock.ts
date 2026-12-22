@@ -87,3 +87,15 @@ export function formatFreshness(iso: string, now: Date = new Date()): string {
   const t = new Date(iso)
   return t.toDateString() === now.toDateString() ? formatTimeOfDay(iso) : formatClock(iso)
 }
+
+/**
+ * The zone every time in this app is written in, as the reader knows it:
+ * "CST", "GMT+1". It is the browser's own, and router logs are often in UTC,
+ * so a screen that shows clock times has to say which this is.
+ */
+export function zoneName(at: Date = new Date()): string {
+  const part = new Intl.DateTimeFormat([], { timeZoneName: 'short' })
+    .formatToParts(at)
+    .find((p) => p.type === 'timeZoneName')
+  return part?.value ?? 'local time'
+}

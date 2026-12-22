@@ -6,6 +6,10 @@ import FleetChrome from './FleetChrome.vue'
 import JumpBox from './JumpBox.vue'
 
 defineProps<{ mode: AuthMode }>()
+defineEmits<{ 'sign-out': [] }>()
+
+/** The table reference exists only in a development build (router.ts). */
+const dev = import.meta.env.DEV
 
 /**
  * The nav, grouped by the question a screen answers. Eleven flat tabs in one
@@ -156,9 +160,11 @@ watch(rail, (v) => {
 
         <div class="foot">
           <FleetChrome />
-          <!-- The table-states page is a design reference, not an operator
-               screen, so it sits down here rather than among the screens. -->
-          <RouterLink to="/states" class="nav-item ref" :class="{ on: isActive('/states') }">
+          <!-- Only where there is a credential to forget. -->
+          <button v-if="mode !== 'none'" type="button" class="nav-item ref" data-sign-out @click="$emit('sign-out')">
+            Sign out
+          </button>
+          <RouterLink v-if="dev" to="/states" class="nav-item ref" :class="{ on: isActive('/states') }">
             Table states reference
           </RouterLink>
           <button type="button" class="nav-item fold" :aria-pressed="rail" :title="rail ? 'Expand sidebar' : undefined" @click="rail = !rail">
@@ -246,6 +252,8 @@ watch(rail, (v) => {
 .foot :deep(.cluster) { margin-left: 0; flex-direction: column; align-items: flex-start; justify-content: flex-start; padding: 0 10px; gap: 2px; }
 .foot :deep(.meta) { white-space: normal; }
 .nav-item.ref { min-height: 28px; font-size: var(--text-sm); }
+.nav-item.ref[type='button'] { border: 0; background: none; cursor: pointer; text-align: left; }
+.nav-item.ref[type='button']:hover { background: var(--chrome-2); }
 .fold { border: 0; background: none; cursor: pointer; width: 100%; text-align: left; }
 .badge-short { display: none; }
 

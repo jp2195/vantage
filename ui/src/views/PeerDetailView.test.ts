@@ -1,11 +1,12 @@
 import { RouterLinkStub, mount } from '@vue/test-utils'
 import { unresolvable } from '@/test-support/routeResolution'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { type Ref, nextTick, reactive, ref } from 'vue'
 import peers from '@/api/fixtures/peers.json'
 import events from '@/api/fixtures/events.json'
 import twoCollectors from '@/api/fixtures/events-two-collectors.json'
 import flapping from '@/api/fixtures/events-flapping-peer.json'
+import { formatCount } from '@/lib/formatCount'
 import ResultMeta from '@/components/ResultMeta.vue'
 import DataTable from '@/components/DataTable.vue'
 import { tableMinWidthPx } from '@/test-support/columnsOf'
@@ -26,6 +27,9 @@ let capturedRouterIp: { value: string } | undefined
 // screen comes from: /v1/events scoped to (router, peer). Rows are the
 // captured fixture unless a test narrows them.
 let eventRows: unknown[] = events.data
+let eventsMeta: unknown = events.meta
+let eventsErr: Error | undefined
+let churnPending = false
 let capturedSince: { value: string } | undefined
 // useEvents is a cursor WALK: it fetches nothing until reload() is called
 // (SessionHistoryView calls it the moment a scope resolves). A screen that
@@ -44,13 +48,14 @@ vi.mock('@/api/queries', () => ({
       error: ref(undefined),
     }
   },
+  useRouters: () => ({ data: ref({ data: [{ ip: peers.data[1].router_ip, sysname: 'xr-pe1' }] }) }),
   useEvents: (_scope: unknown, since: { value: string }) => {
     capturedSince = since
     return {
       rows: ref(eventRows),
-      meta: ref(events.meta),
+      meta: ref(eventsMeta),
       loading: ref(false),
-      error: ref(undefined),
+      error: ref(eventsErr),
       hasMore: ref(false),
       loadMore: () => {},
       reload: () => {
@@ -65,8 +70,8 @@ vi.mock('@/api/queries', () => ({
   useCollectionChurn: (_since: unknown, _bucket: unknown, scope?: Ref<unknown>) => {
     capturedChurnScope = scope
     return {
-      data: ref({ data: churnBuckets, meta: { warnings: [], churn_bucket: '30m0s' } }),
-      isPending: ref(false),
+      data: ref(churnPending ? undefined : { data: churnBuckets, meta: { warnings: [], churn_bucket: '30m0s' } }),
+      isPending: ref(churnPending),
       isLoading: ref(false),
       error: ref(undefined),
     }
@@ -796,4 +801,59 @@ it('floors the prefix-churn table where every header fits its column', async () 
   expect(widths.reduce((n, x) => n + parseFloat(x), 0)).toBe(100)
   const HEADER_PX = { prefix: 74, readvertise: 121, withdraw: 103, observations: 118, sessions: 91 }
   expect(crampedAt(table.props('columns'), floor!, HEADER_PX)).toEqual([])
+})
+
+describe('PeerDetailView, one peer seen by two collectors', () => {
+  const one = peers.data[1]
+  const two = { ...one, collector: 'dev-c9', session_id: '999', routes: one.routes + 5 }
+  beforeEach(() => {
+    route.params = { router: one.router_ip, peer: one.peer_ip }
+    fixture = { data: [one, two], meta: peers.meta }
+    pending = false
+    loading = false
+    eventRows = events.data
+  })
+  afterEach(() => {
+    eventsMeta = events.meta
+    eventsErr = undefined
+    churnPending = false
+  })
+
+  it('does not add up the two copies of its routes, or list its RIB twice', () => {
+    const w = mountDetail()
+    expect(w.get('[data-tile="routes"]').text()).toContain(formatCount(two.routes))
+    expect(w.text()).not.toContain('rib views')
+    expect(w.get('[data-ribs]').text()).toBe(one.rib)
+  })
+
+  it('names the router, and the collector behind each session id and event', () => {
+    const w = mountDetail()
+    expect(w.get('[data-eyebrow]').text()).toContain('xr-pe1')
+    expect(w.get('[data-session-ids]').text()).toContain('dev-c9 999')
+    expect(w.findAll('[data-section="history"] [data-collector]').length).toBeGreaterThan(0)
+  })
+
+  it('states no session count and no quiet window while the events are missing', () => {
+    eventRows = []
+    eventsMeta = undefined
+    churnPending = true
+    const loadingPage = mountDetail()
+    expect(loadingPage.find('[data-tile="flaps"]').exists()).toBe(false)
+    expect(loadingPage.get('[data-section="history"]').text()).toContain('loading…')
+    expect(loadingPage.text()).not.toContain('Nothing was archived')
+    eventsErr = new Error('timed out')
+    const failed = mountDetail()
+    expect(failed.find('[data-tile="flaps"]').exists()).toBe(false)
+    expect(failed.get('[data-section="history"]').text()).toContain('timed out')
+    expect(failed.text()).not.toContain('No peer event')
+    expect(failed.text()).not.toContain('No event for this peer')
+  })
+
+  it('titles the page and offers a way on when the peer is not there', () => {
+    fixture = { data: [], meta: peers.meta }
+    const w = mountDetail()
+    expect(w.get('h1').text()).toBe(one.peer_ip)
+    expect(w.get('[data-no-peer]').text()).toContain('xr-pe1')
+    expect(w.findAllComponents(RouterLinkStub).length).toBeGreaterThanOrEqual(2)
+  })
 })

@@ -30,7 +30,7 @@
  * landing. Each stamp is true about a different thing, and folding them
  * into one number would lose whichever the reader needed.
  */
-import { formatFreshness, formatTimeOfDay } from '@/lib/formatClock'
+import { formatFreshness, formatTimeOfDay, zoneName } from '@/lib/formatClock'
 import { useFleetChrome } from '@/api/queries'
 
 const { collectors, updatedAt, newestRow } = useFleetChrome()
@@ -43,6 +43,8 @@ const { collectors, updatedAt, newestRow } = useFleetChrome()
     </span>
     <span v-if="updatedAt" class="meta" data-updated>updated {{ formatTimeOfDay(updatedAt) }}</span>
     <span v-if="newestRow" class="meta" data-newest>newest row {{ formatFreshness(newestRow) }}</span>
+    <!-- Once, for every time on every screen: they are all the reader's own. -->
+    <span class="meta" data-zone>times in {{ zoneName() }}</span>
   </div>
 </template>
 

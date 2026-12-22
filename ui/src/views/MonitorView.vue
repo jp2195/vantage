@@ -12,7 +12,7 @@ import StatTile from '@/components/StatTile.vue'
 import WindowPicker from '@/components/WindowPicker.vue'
 import { formatCount } from '@/lib/formatCount'
 import { formatRate } from '@/lib/formatRate'
-import { bestVantageRouters } from '@/lib/bestVantage'
+import { bestVantageCount, bestVantageRouters } from '@/lib/bestVantage'
 import { parseGoDuration } from '@/lib/goDuration'
 import { hasDownReason, reasonDisplay } from '@/lib/eventReason'
 import {
@@ -163,14 +163,32 @@ const peersByPair = computed(() => {
  * the fields an API actually returned, precisely so a column cannot be
  * backed by an invention.
  *
- * Both are OPTIONAL because the join does not always resolve. `multiRib` is
- * not a column and never renders as a number; it is why the other two are
- * absent.
+ * Both are OPTIONAL because the join does not always resolve. `unstated` is
+ * not a column and never renders as a number; it says why one is absent.
  */
 type RankedPeer = PeerChurn & {
   routes?: Peer['routes']
   state?: Peer['state']
-  multiRib: boolean
+  unstated?: 'ribs' | 'collectors'
+}
+
+/**
+ * What one peer's /v1/peers rows say together.
+ *
+ * Two collectors watching one RIB are two sightings of the same routes, so
+ * the count is the best-placed collector's (lib/bestVantage), and the state
+ * is stated when they agree on it. Two RIB views are two different counts,
+ * neither of them the peer's.
+ */
+function joined(group: Peer[]): Pick<RankedPeer, 'routes' | 'state' | 'unstated'> {
+  if (!group.length) return {}
+  const state = group.every((p) => p.state === group[0].state) ? group[0].state : undefined
+  if (new Set(group.map((p) => p.rib)).size > 1) return { state, unstated: 'ribs' }
+  return {
+    state,
+    routes: bestVantageCount(group, (p) => p.collector, (rows) => rows[0].routes),
+    unstated: state ? undefined : 'collectors',
+  }
 }
 
 /**
@@ -184,14 +202,7 @@ type RankedPeer = PeerChurn & {
  */
 const churnPeerRows = computed<RankedPeer[]>(() =>
   ((churnPeers.data.value?.data ?? []) as PeerChurn[]).map((row) => {
-    const group = peersByPair.value.get(`${row.router_ip}|${peerId(row)}`)
-    const one = group?.length === 1 ? group[0] : undefined
-    return {
-      ...row,
-      routes: one?.routes,
-      state: one?.state,
-      multiRib: (group?.length ?? 0) > 1,
-    }
+    return { ...row, ...joined(peersByPair.value.get(`${row.router_ip}|${peerId(row)}`) ?? []) }
   }),
 )
 
@@ -537,7 +548,13 @@ function stepBreakdown(by: 1 | -1) {
          is the SHAPE of the window and the event feed is what made that
          shape, so the two are read together rather than a scroll apart,
          or the chart reads as a silhouette. -->
-    <section v-if="attention.length" class="panel attention" data-section="attention">
+    <!-- Its absence says every session is up, so a list that could not be
+         fetched has to say that instead. -->
+    <section v-if="joinPeers.error.value" class="panel" data-section="attention-error">
+      <h2>Needs attention</h2>
+      <p class="error" role="alert">Could not check which sessions are down: {{ joinPeers.error.value.message }}</p>
+    </section>
+    <section v-else-if="attention.length" class="panel attention" data-section="attention">
       <div class="panel-head">
         <h2>Needs attention <span class="mono count">{{ attention.length }}</span></h2>
         <RouterLink class="more" to="/peers">All peers</RouterLink>
@@ -570,6 +587,7 @@ function stepBreakdown(by: 1 | -1) {
            this panel spanned the page and had no axis under it. Beside the
            feed it is a band, and 160 is the plot height chosen to match
            (a measured bar area of ~158 CSS px). -->
+      <p v-else-if="churn.isPending.value" class="quiet">loading…</p>
       <ChurnChart
         v-else
         :buckets="churn.data.value?.data ?? []"
@@ -600,7 +618,7 @@ function stepBreakdown(by: 1 | -1) {
              The reason gets the second line, and ONLY a down has one,
              because an up or a view_lost has no down_reason to show
              (lib/eventReason.ts: the kind decides). -->
-        <li v-for="(e, i) in recentEvents" :key="i" class="event">
+        <li v-for="(e, i) in events.error.value ? [] : recentEvents" :key="i" class="event">
           <span class="line">
             <Clock class="when" :iso="e.ts_collector" today />
             <EventKindMark :kind="e.kind" />
@@ -616,7 +634,9 @@ function stepBreakdown(by: 1 | -1) {
           </span>
           <span v-if="hasDownReason(e)" class="why mono" data-why>{{ reasonDisplay(e) }}</span>
         </li>
-        <li v-if="!recentEvents.length" class="feed-empty">
+        <li v-if="events.error.value" class="error" role="alert">{{ events.error.value.message }}</li>
+        <li v-else-if="events.isPending.value" class="quiet">loading…</li>
+        <li v-else-if="!recentEvents.length" class="feed-empty">
           <strong>No peer events in the {{ windowLabel }}.</strong>
           <span>No session went up or down. This is an answer, not a missing feed.</span>
         </li>
@@ -667,13 +687,12 @@ function stepBreakdown(by: 1 | -1) {
             (row as RankedPeer).router_sysname || '(no sysName TLV)'
           }}</RouterLink>
         </template>
-        <!-- Prefixes and State are the joined half, and both go quiet
-             together when the pair has more than one RIB view: two real
-             route counts for one peer are not addable, and choosing between
-             them silently is the unstated choice this note replaces. -->
+        <!-- Prefixes goes quiet when the peer has more than one RIB view: two
+             real route counts for one peer are not addable, and choosing
+             between them silently is the unstated choice this replaces. -->
         <template #cell-routes="{ row }">
           <span
-            v-if="(row as RankedPeer).multiRib"
+            v-if="(row as RankedPeer).unstated === 'ribs'"
             data-multi-rib
             class="quiet"
             title="This peer is mirrored under more than one RIB view, so it has more than one route count. They are views of the same session, not additions to each other."
@@ -688,6 +707,11 @@ function stepBreakdown(by: 1 | -1) {
         </template>
         <template #cell-state="{ row }">
           <StatePill v-if="(row as RankedPeer).state" :state="(row as RankedPeer).state!" />
+          <span
+            v-else-if="(row as RankedPeer).unstated"
+            class="quiet"
+            title="This peer's views are not all in one state. Open it to see each."
+          >mixed</span>
           <span v-else class="quiet">—</span>
         </template>
       </DataTable>

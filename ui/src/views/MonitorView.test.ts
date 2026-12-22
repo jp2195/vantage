@@ -72,6 +72,10 @@ const downEvent = {
   remote_port: 0,
 }
 
+let eventsPending = false
+let eventsErr: Error | undefined
+let churnPending = false
+let joinPeersErr: Error | undefined
 let eventsFixture: { data: unknown[]; meta: unknown } = fleetEvents
 
 let flagsFixture: { data: unknown[]; meta: unknown } = collectionFlags
@@ -240,10 +244,10 @@ vi.mock('@/api/queries', () => ({
   useFleetEvents: (since: Ref<string>) => {
     capturedSince.events = since
     return {
-      data: ref({ data: eventsFixture.data, meta: eventsFixture.meta }),
-      isPending: ref(false),
+      data: ref(eventsPending || eventsErr ? undefined : { data: eventsFixture.data, meta: eventsFixture.meta }),
+      isPending: ref(eventsPending),
       isLoading: ref(false),
-      error: ref(undefined),
+      error: ref(eventsErr),
     }
   },
   // The churn panel's own answer. Its bucket comes back in meta, not from
@@ -253,8 +257,8 @@ vi.mock('@/api/queries', () => ({
     capturedSince.churn = since
     capturedChurnBucket = bucket
     return {
-      data: ref({ data: churnFixture, meta: { warnings: [], churn_bucket: '2m0s', ...churnWindow } }),
-      isPending: ref(false),
+      data: ref(churnPending ? undefined : { data: churnFixture, meta: { warnings: [], churn_bucket: '2m0s', ...churnWindow } }),
+      isPending: ref(churnPending),
       isLoading: ref(false),
       error: ref(undefined),
     }
@@ -266,7 +270,7 @@ vi.mock('@/api/queries', () => ({
     capturedSince.churnPeers = since
     return mockSection(churnPeersFixture, churnPeersPending, churnPeersErr)
   },
-  usePeers: () => mockSection(joinPeersFixture, false, undefined),
+  usePeers: () => mockSection(joinPeersFixture, false, joinPeersErr),
   useRouters: () => ({
     data: ref(routersFixture),
     isPending: ref(false),
@@ -323,6 +327,10 @@ describe('MonitorView', () => {
     churnPeersPending = false
     churnPeersErr = undefined
     joinPeersFixture = joinPeers
+    joinPeersErr = undefined
+    eventsPending = false
+    eventsErr = undefined
+    churnPending = false
     sessionsFixture = collectionSessions
     sessionsPending = false
     sessionsErr = undefined
@@ -1095,6 +1103,25 @@ describe('MonitorView peers by update volume', () => {
     expect(first.text()).not.toContain('856') // 812 + 44, the sum that is wrong
     expect(first.find('[data-multi-rib]').exists()).toBe(true)
   })
+
+  // Two collectors watching one RIB are two sightings of the same routes.
+  // They read as "per RIB" and an unknown state, on every peer of every
+  // router two collectors monitor.
+  it('states the routes and state of a peer two collectors watch, once', () => {
+    const one = { ...joinPeers.data[0], collector: 'dev-c1' }
+    joinPeersFixture = { ...joinPeers, data: [one, { ...one, collector: 'dev-c9', routes: 800 }] }
+    const first = mountMonitor().findAll('[data-section="churn-peers"] tbody tr')[0]
+    expect(first.find('[data-multi-rib]').exists()).toBe(false)
+    expect(first.text()).toContain('812')
+    expect(first.text()).toContain(one.state)
+  })
+
+  it('says the views differ when two collectors disagree on the state', () => {
+    const one = { ...joinPeers.data[0], collector: 'dev-c1' }
+    joinPeersFixture = { ...joinPeers, data: [one, { ...one, collector: 'dev-c9', state: 'view_lost' }] }
+    const first = mountMonitor().findAll('[data-section="churn-peers"] tbody tr')[0]
+    expect(first.text()).toContain('mixed')
+  })
 })
 
 // The width invariant a browser found and jsdom can still hold.
@@ -1228,5 +1255,40 @@ describe('MonitorView needs attention', () => {
     joinPeersFixture = { data: joinPeers.data.filter((p) => p.state === 'up'), meta: joinPeers.meta }
     const w = mountMonitor()
     expect(w.find('[data-section="attention"]').exists()).toBe(false)
+  })
+})
+
+// "No session went up or down" is a finding. These panels stated it, and
+// "nothing was archived", while the answer was on its way and after it failed.
+describe('MonitorView before an answer, and without one', () => {
+  beforeEach(() => {
+    eventsFixture = fleetEvents
+    joinPeersFixture = joinPeers
+    joinPeersErr = undefined
+    eventsPending = false
+    eventsErr = undefined
+    churnPending = false
+  })
+  const feed = (w: VueWrapper) => w.get('[data-section="events"]').text()
+
+  it('says the event feed failed rather than that nothing happened', () => {
+    eventsErr = new Error('upstream is down')
+    const w = mountMonitor()
+    expect(feed(w)).toContain('upstream is down')
+    expect(feed(w)).not.toContain('No peer events')
+  })
+
+  it('says the event feed and the churn chart are loading while they are', () => {
+    eventsPending = true
+    churnPending = true
+    const w = mountMonitor()
+    expect(feed(w)).toContain('loading…')
+    expect(feed(w)).not.toContain('No peer events')
+    expect(w.text()).not.toContain('Nothing was archived')
+  })
+
+  it('says it could not check for sessions that are down, rather than listing none', () => {
+    joinPeersErr = new Error('timed out')
+    expect(mountMonitor().get('[data-section="attention-error"]').text()).toContain('timed out')
   })
 })

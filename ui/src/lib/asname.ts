@@ -22,7 +22,8 @@ import type { AsName, Meta } from '@/api/generated'
  * each individually have no name to show.
  */
 export const ASNAMES_NOT_LOADED_NOTICE =
-  'AS holder names are not loaded on this stack. Run `make fetch-asnames` and apply the dictionary to see them.'
+  'AS holder names are not loaded, so AS numbers are shown alone. Whoever runs this deployment can load them: ' +
+  'see “AS holder names” in Vantage’s deployment guide.'
 
 /**
  * The most ASNs one GET /v1/asnames may name, and therefore the most any
@@ -124,7 +125,7 @@ export function asNamesNotice(meta: Meta | undefined): string | undefined {
  *
  * `truncated` alone is not enough: with NO dataset loaded, every ASN on the
  * screen renders bare for a reason `asNamesNotice` already states in full,
- * and the operator's next action (`make fetch-asnames`) is the same whether
+ * and what to do about it (load the dataset) is the same whether
  * 10 or 10,000 ASNs are on screen. Printing a second sentence about a
  * lookup that would have found nothing anyway competes with the one that
  * matters. Once the dataset IS loaded the truncation becomes the ONLY
