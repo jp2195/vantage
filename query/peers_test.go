@@ -6,10 +6,11 @@ import (
 	"net/netip"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jp2195/vantage/bgp"
+	"github.com/jp2195/vantage/chtest"
 	"github.com/jp2195/vantage/subjects"
-	"time"
 )
 
 // TestFlappedPeerFixtureDefeatsBothNaivePeerStateQueries asserts the
@@ -251,6 +252,63 @@ func TestPeersReportsDumpStateForAnEVPNOnlyPeerStillDumping(t *testing.T) {
 		t.Errorf("DumpStates = %v, want %v -- route_evpn has no family column, "+
 			"so the family universe has to supply the literal 'evpn' for its "+
 			"rows, spelled the way eor_events spells it", got, want)
+	}
+}
+
+// TestDumpStateEndsWithoutAMarker: a router that never sends End-of-RIB is
+// not dumping forever. Ten minutes after the peer came up its families read
+// complete, on the peer and on the route.
+//
+// The third peer is why the time is measured to the collector's last
+// heartbeat: its collector went silent a minute into the dump, so nothing says
+// the dump finished, however long ago that was.
+func TestDumpStateEndsWithoutAMarker(t *testing.T) {
+	ctx := t.Context()
+	q := livenessQ(t, ctx)
+	const prefix = chtest.LivenessPrefix + "dump-"
+	now := time.Now().UTC()
+	for i, c := range []struct {
+		name          string
+		upFor, silent time.Duration
+		want          string
+	}{
+		{"young", 8 * time.Minute, 0, "dumping"},
+		{"old", 12 * time.Minute, 0, "complete"},
+		{"cut-short", 3 * time.Hour, 3*time.Hour - time.Minute, "dumping"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			router, peer := fmt.Sprintf("10.249.%d.1", i+1), fmt.Sprintf("10.249.%d.2", i+1)
+			route := fmt.Sprintf("10.249.%d.0/24", i+1)
+			sid, up := livenessSID(900+i), now.Add(-c.upFor)
+			livenessPeerAt(t, ctx, q, prefix+c.name, router, peer, sid, "up", up)
+			insertBeat(t, ctx, q, prefix+c.name, time.Unix(0, int64(sid)).Add(-time.Second), now, c.silent)
+			insertRouteUnicastEvent(t, ctx, q, routeUnicastFixture{
+				Collector: prefix + c.name, RouterIP: router, RouterSysname: "dump", PeerIP: peer, RIB: "in_pre",
+				Family: "ipv4u", Prefix: route, NextHop: peer, PeerASN: 65251, PeerBGPID: peer,
+				SessionID: sid, Seq: 2, StreamSeq: 2, TsRouter: up, TsCollector: up,
+			})
+
+			peers, err := q.Peers(ctx, PeerFilter{Router: netip.MustParseAddr(router)})
+			if err != nil {
+				t.Fatalf("Peers: %v", err)
+			}
+			if len(peers) != 1 {
+				t.Fatalf("got %d peers, want 1: %+v", len(peers), peers)
+			}
+			if want := map[string]string{"ipv4u": c.want}; !maps.Equal(peers[0].DumpStates, want) {
+				t.Errorf("Peer.DumpStates = %v, want %v", peers[0].DumpStates, want)
+			}
+			routes, err := q.Routes(ctx, RouteFilter{Prefix: route})
+			if err != nil {
+				t.Fatalf("Routes: %v", err)
+			}
+			if len(routes) != 1 {
+				t.Fatalf("got %d routes, want 1: %+v", len(routes), routes)
+			}
+			if routes[0].DumpState != c.want {
+				t.Errorf("Route.DumpState = %q, want %q", routes[0].DumpState, c.want)
+			}
+		})
 	}
 }
 

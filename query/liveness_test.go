@@ -65,11 +65,18 @@ func insertBeat(t *testing.T, ctx context.Context, q *Q, collectorID string, sta
 // router, carrying the stored kind.
 func livenessPeer(t *testing.T, ctx context.Context, q *Q, collectorID, router, peer string, sid uint64, kind string) {
 	t.Helper()
+	livenessPeerAt(t, ctx, q, collectorID, router, peer, sid, kind, livenessBase)
+}
+
+// livenessPeerAt is livenessPeer at a chosen instant, for the tests where how
+// long the peer has been up matters.
+func livenessPeerAt(t *testing.T, ctx context.Context, q *Q, collectorID, router, peer string, sid uint64, kind string, at time.Time) {
+	t.Helper()
 	insertPeerEvent(t, ctx, q, peerEventFixture{
 		Collector: collectorID, RouterIP: router, RouterSysname: "r-" + router,
 		PeerIP: peer, RIB: "in_pre", PeerASN: 65251, PeerBGPID: peer,
 		SessionID: sid, Seq: 1, StreamSeq: 1, Kind: kind,
-		TsRouter: livenessBase, TsCollector: livenessBase,
+		TsRouter: at, TsCollector: at,
 	})
 }
 

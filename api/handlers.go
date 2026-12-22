@@ -143,6 +143,19 @@ func (p *params) addr(name string) netip.Addr {
 	return a.Unmap()
 }
 
+// prefix reads ?prefix= with query.CanonicalPrefix, which says why a value no
+// route could match is refused rather than answered with an empty list.
+func (p *params) prefix() string {
+	if p.err != nil {
+		return ""
+	}
+	pfx, err := query.CanonicalPrefix(p.v.Get("prefix"))
+	if err != nil {
+		p.fail("prefix= %w", err)
+	}
+	return pfx
+}
+
 // covers reads ?covers= and checks that it is an address, as addr checks
 // router= and peer=, so that a bad one is refused with a message naming the
 // PARAMETER. query's checkCovers makes the same check, but its message is
@@ -984,7 +997,7 @@ func (s *Server) handlePeers(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleRoutes(w http.ResponseWriter, r *http.Request) {
 	p := newParams(r)
 	p.requireNarrowing("/v1/routes", "prefix", "covers", "origin_asn", "through_asn", "community")
-	prefix, covers := p.str("prefix"), p.covers()
+	prefix, covers := p.prefix(), p.covers()
 	router, peer, rib := p.addr("router"), p.addr("peer"), p.rib()
 	originASN, throughASN := p.asn("origin_asn"), p.asn("through_asn")
 	comm, match := p.community()
@@ -1123,7 +1136,7 @@ func (s *Server) handleUnicastRoutes(w http.ResponseWriter, r *http.Request) {
 	p.requireNarrowing("/v1/routes/unicast", "prefix", "covers", "origin_asn", "through_asn", "community")
 	comm, match := p.community()
 	f := query.RouteFilter{
-		Prefix:     p.str("prefix"),
+		Prefix:     p.prefix(),
 		Covers:     p.covers(),
 		Family:     p.str("family"),
 		Router:     p.addr("router"),
@@ -1178,7 +1191,7 @@ func (s *Server) handleVPNRoutes(w http.ResponseWriter, r *http.Request) {
 	p.requireNarrowing("/v1/routes/vpn", "prefix", "rd", "router", "origin_asn", "through_asn", "community")
 	comm, match := p.community()
 	f := query.VPNRouteFilter{
-		Prefix:     p.str("prefix"),
+		Prefix:     p.prefix(),
 		RD:         p.str("rd"),
 		Family:     p.str("family"),
 		Router:     p.addr("router"),
@@ -1230,7 +1243,7 @@ func (s *Server) handleEVPNRoutes(w http.ResponseWriter, r *http.Request) {
 	p.requireNarrowing("/v1/routes/evpn", "prefix", "rd", "router", "origin_asn", "through_asn", "community")
 	comm, match := p.community()
 	f := query.EVPNRouteFilter{
-		Prefix:     p.str("prefix"),
+		Prefix:     p.prefix(),
 		RD:         p.str("rd"),
 		RouteType:  p.evpnRouteType(),
 		Router:     p.addr("router"),
@@ -1290,7 +1303,7 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f := query.HistoryFilter{
-		Prefix: p.str("prefix"),
+		Prefix: p.prefix(),
 		Since:  p.since(time.Now()),
 		Router: p.addr("router"),
 		Peer:   p.addr("peer"),
@@ -1997,7 +2010,7 @@ func (s *Server) handleLSPrefixes(w http.ResponseWriter, r *http.Request) {
 		Area:      p.optU32("area"),
 		ASN:       p.optU32("asn"),
 		NodeKey:   p.optU64("node"),
-		Prefix:    p.str("prefix"),
+		Prefix:    p.prefix(),
 		Covers:    p.covers(),
 		State:     p.lsState(),
 	}

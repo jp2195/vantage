@@ -53,6 +53,9 @@ const apiTestDB = "vantage_api_test"
 var (
 	fixDay = time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -7)
 	fixTS  = fixDay.Add(12 * time.Hour)
+	// fixUpTS is when the fixture's peers came up: just now, so that a family
+	// with no End-of-RIB still reads "dumping" (ten minutes later it would not).
+	fixUpTS = time.Now().UTC()
 )
 
 // The fixture's coordinates. One collector, one router, two peers, so that
@@ -239,7 +242,7 @@ func insertHandlerFixture(t *testing.T, ctx context.Context, conn driver.Conn) {
 			fixCollector, netip.MustParseAddr(fixRouterIP), fixSysName,
 			netip.MustParseAddr(p), "in_pre", uint32(65001),
 			netip.MustParseAddr("10.0.0.11"), uint64(fixSession), seq,
-			ts, ts, []string{}, seq,
+			ts, fixUpTS, []string{}, seq,
 			"up", netip.MustParseAddr(fixRouterIP), uint16(179), uint16(50000),
 			uint32(0), uint8(1),
 		); err != nil {
@@ -1402,6 +1405,8 @@ func TestErrorBodiesDoNotEchoTheRequest(t *testing.T) {
 		"/v1/routes/unicast?covers=" + marker,
 		"/v1/topology?covers=" + marker,
 		"/v1/ls/prefixes?covers=" + marker,
+		"/v1/routes?prefix=" + marker,
+		"/v1/routes/history?prefix=" + marker,
 		// /v1/ls/prefixes has no requireNarrowing, so its prefix=/covers=
 		// pairing was refused only by query's own checkCovers, which quoted
 		// both values.
@@ -1460,6 +1465,45 @@ func TestCoversIsRefusedByParameter(t *testing.T) {
 		http.StatusBadRequest, ErrInvalidParam)
 	if !strings.Contains(msg, "takes exactly one of prefix= or covers=") {
 		t.Errorf("/v1/ls/prefixes with prefix= and covers=: message %q names no parameter", msg)
+	}
+}
+
+// TestPrefixIsRefusedByParameter: a prefix= no route could match is refused,
+// on every path that reads it, rather than answered with an empty list that
+// reads as "nobody has this route".
+func TestPrefixIsRefusedByParameter(t *testing.T) {
+	s := requireAPI(t)
+	for _, path := range []string{"/v1/routes", "/v1/routes/unicast", "/v1/routes/vpn",
+		"/v1/routes/evpn", "/v1/routes/history", "/v1/topology", "/v1/ls/prefixes"} {
+		for _, tc := range []struct{ prefix, want string }{
+			{"notaprefix", "not a network in CIDR form"},
+			{"10.77.1.0/33", "not a network in CIDR form"},
+			{"10.77.1.5", "address with no length"},
+			{"2001:db8::1", "address with no length"},
+			{"10.77.1.5/24", "bits set after its length"},
+		} {
+			msg := requireError(t, s, path+"?prefix="+url.QueryEscape(tc.prefix),
+				http.StatusBadRequest, ErrInvalidParam)
+			if !strings.Contains(msg, tc.want) {
+				t.Errorf("GET %s?prefix=%s: message %q does not say %q", path, tc.prefix, msg, tc.want)
+			}
+		}
+	}
+}
+
+// TestPrefixIsReadInAnySpelling: the match is on the stored text, so another
+// spelling of the same network has to be made canonical first.
+func TestPrefixIsReadInAnySpelling(t *testing.T) {
+	for raw, want := range map[string]string{
+		"2001:DB8:0::/32": "2001:db8::/32",
+		"0.0.0.0/0":       "0.0.0.0/0",
+		"::/0":            "::/0",
+		"10.77.1.5/32":    "10.77.1.5/32",
+	} {
+		p := newParams(httptest.NewRequest(http.MethodGet, "/?prefix="+url.QueryEscape(raw), nil))
+		if got := p.prefix(); got != want || p.err != nil {
+			t.Errorf("prefix=%s read as %q (%v), want %q", raw, got, p.err, want)
+		}
 	}
 }
 

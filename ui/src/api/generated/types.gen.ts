@@ -470,7 +470,7 @@ export type Peer = {
      */
     state: 'unspecified' | 'up' | 'down' | 'view_lost' | 'stale';
     /**
-     * Per-family initial-dump progress, keyed by family ("ipv4u", "vpn4", "evpn", ...). A family appears once its session has carried any route or end-of-RIB marker for it: "complete" means the end-of-RIB marker arrived, "dumping" means routes without one yet. Empty object for a down peer (a down peer's dump state is not a meaningful question).
+     * Per-family initial-dump progress, keyed by family ("ipv4u", "vpn4", "evpn", ...). A family appears once its session has carried any route or end-of-RIB marker for it: "complete" means the end-of-RIB marker arrived, "dumping" means routes without one yet. Many routers never send the marker for the dump that starts a BMP session, so a family without one also reads "complete" ten minutes after the peer came up. Empty object for a down peer (a down peer's dump state is not a meaningful question).
      *
      */
     dump_states: {
@@ -622,7 +622,7 @@ export type RouteCommon = {
      */
     route_targets: Array<string>;
     /**
-     * This route's own family's dump progress for its (router, peer, rib, session) -- carried per route because an empty result and a partial result are otherwise indistinguishable.
+     * This route's own family's dump progress for its (router, peer, rib, session) -- carried per route because an empty result and a partial result are otherwise indistinguishable. "complete" as in Peer.dump_states: the end-of-RIB marker arrived, or the peer has been up for ten minutes without one.
      *
      */
     dump_state: 'complete' | 'dumping' | 'unknown';
@@ -973,7 +973,8 @@ export type PeerRequired = string;
 export type Rib = 'in_pre' | 'in_post' | 'out_pre' | 'out_post' | 'loc_rib';
 
 /**
- * Exact prefix match, e.g. "10.77.0.0/24". Mutually exclusive with covers.
+ * Exact prefix match, e.g. "10.77.0.0/24". A network in CIDR form with no host bits set; anything else, a bare address included, is a 400, because it could only answer "no routes". Mutually exclusive with covers.
+ *
  */
 export type Prefix = string;
 
@@ -1224,7 +1225,8 @@ export type FindRoutesData = {
     path?: never;
     query?: {
         /**
-         * Exact prefix match, e.g. "10.77.0.0/24". Mutually exclusive with covers.
+         * Exact prefix match, e.g. "10.77.0.0/24". A network in CIDR form with no host bits set; anything else, a bare address included, is a 400, because it could only answer "no routes". Mutually exclusive with covers.
+         *
          */
         prefix?: string;
         /**
@@ -1312,7 +1314,8 @@ export type FindUnicastRoutesData = {
     path?: never;
     query?: {
         /**
-         * Exact prefix match, e.g. "10.77.0.0/24". Mutually exclusive with covers.
+         * Exact prefix match, e.g. "10.77.0.0/24". A network in CIDR form with no host bits set; anything else, a bare address included, is a 400, because it could only answer "no routes". Mutually exclusive with covers.
+         *
          */
         prefix?: string;
         /**
@@ -1405,6 +1408,10 @@ export type FindVpnRoutesData = {
     body?: never;
     path?: never;
     query?: {
+        /**
+         * Exact prefix match. A network in CIDR form with no host bits set; anything else is a 400.
+         *
+         */
         prefix?: string;
         /**
          * Exact route-distinguisher match, e.g. "65000:1".
@@ -1489,7 +1496,8 @@ export type FindEvpnRoutesData = {
     path?: never;
     query?: {
         /**
-         * Exact match on the IP prefix of type 5 (and type 2 where present) routes.
+         * Exact match on the IP prefix of type 5 (and type 2 where present) routes. A network in CIDR form with no host bits set; anything else is a 400.
+         *
          */
         prefix?: string;
         rd?: string;
@@ -1576,6 +1584,10 @@ export type RouteHistoryData = {
     body?: never;
     path?: never;
     query: {
+        /**
+         * A network in CIDR form with no host bits set; anything else is a 400.
+         *
+         */
         prefix: string;
         /**
          * RFC 3339 timestamp, or a duration relative to now ("1h", "30m", "24h"). Default "1h".
@@ -1648,7 +1660,8 @@ export type FindTopologyData = {
     path?: never;
     query?: {
         /**
-         * Exact prefix match, e.g. "10.77.0.0/24". Mutually exclusive with covers.
+         * Exact prefix match, e.g. "10.77.0.0/24". A network in CIDR form with no host bits set; anything else, a bare address included, is a 400, because it could only answer "no routes". Mutually exclusive with covers.
+         *
          */
         prefix?: string;
         /**
@@ -2310,7 +2323,8 @@ export type FindLsPrefixesData = {
          */
         node?: string;
         /**
-         * Exact prefix match, e.g. "10.77.0.0/24". Mutually exclusive with covers.
+         * Exact prefix match, e.g. "10.77.0.0/24". A network in CIDR form with no host bits set; anything else, a bare address included, is a 400, because it could only answer "no routes". Mutually exclusive with covers.
+         *
          */
         prefix?: string;
         /**

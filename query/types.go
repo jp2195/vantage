@@ -123,10 +123,11 @@ type Router struct {
 //
 //   - "complete" -- the current session carries an eor_events row for that
 //     (router, peer, rib, family): the initial table dump for that family
-//     has finished.
+//     has finished. Also a family with no marker ten minutes after the peer
+//     came up, because many routers never send one; see dumpStateExpr.
 //   - "dumping" -- the current session carries route rows for the family
 //     and no marker for it: the dump is genuinely still in progress. This
-//     is the only value that means that.
+//     is the only value that means that, and it lasts at most ten minutes.
 //
 // A family with neither is ABSENT from the map rather than present as
 // "unknown": a session that carried no rows at all for a family has no
@@ -288,8 +289,8 @@ type Peer struct {
 // that would carry its siblings has finished, not in how some other family
 // on the same session is doing. It is one of "complete" (the session
 // carries an eor_events marker for this route's (router, peer, rib,
-// family)), "dumping" (it does not, but this route proves the family has
-// rows), or "unknown" (the peer is down, or peer_events has no row for this
+// family), or the peer has been up for ten minutes without one), "dumping"
+// (neither, but this route proves the family has rows), or "unknown" (the peer is down, or peer_events has no row for this
 // route's rib at all, so there is nothing to conclude) -- see dumpStateExpr,
 // which derives it.
 //

@@ -121,7 +121,7 @@ func (p *params) requireTopologyScope() {
 func (s *Server) handleTopology(w http.ResponseWriter, r *http.Request) {
 	p := newParams(r)
 	p.requireTopologyScope()
-	prefix, covers := p.str("prefix"), p.covers()
+	prefix, covers := p.prefix(), p.covers()
 	router, peer, rib := p.addr("router"), p.addr("peer"), p.rib()
 	originASN, throughASN := p.asn("origin_asn"), p.asn("through_asn")
 	comm, match := p.community()

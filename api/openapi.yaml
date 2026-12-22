@@ -307,6 +307,9 @@ paths:
       parameters:
         - name: prefix
           in: query
+          description: >
+            Exact prefix match. A network in CIDR form with no host bits set;
+            anything else is a 400.
           schema: { type: string }
           example: "10.77.0.0/24"
         - name: rd
@@ -359,7 +362,10 @@ paths:
       parameters:
         - name: prefix
           in: query
-          description: Exact match on the IP prefix of type 5 (and type 2 where present) routes.
+          description: >
+            Exact match on the IP prefix of type 5 (and type 2 where present)
+            routes. A network in CIDR form with no host bits set; anything
+            else is a 400.
           schema: { type: string }
         - name: rd
           in: query
@@ -413,6 +419,9 @@ paths:
         - name: prefix
           in: query
           required: true
+          description: >
+            A network in CIDR form with no host bits set; anything else is a
+            400.
           schema: { type: string }
         - name: since
           in: query
@@ -1597,7 +1606,11 @@ components:
     prefix:
       name: prefix
       in: query
-      description: Exact prefix match, e.g. "10.77.0.0/24". Mutually exclusive with covers.
+      description: >
+        Exact prefix match, e.g. "10.77.0.0/24". A network in CIDR form with
+        no host bits set; anything else, a bare address included, is a 400,
+        because it could only answer "no routes". Mutually exclusive with
+        covers.
       schema: { type: string }
     covers:
       name: covers
@@ -2610,8 +2623,11 @@ components:
             "vpn4", "evpn", ...). A family appears once its session has
             carried any route or end-of-RIB marker for it: "complete" means
             the end-of-RIB marker arrived, "dumping" means routes without
-            one yet. Empty object for a down peer (a down peer's dump state
-            is not a meaningful question).
+            one yet. Many routers never send the marker for the dump that
+            starts a BMP session, so a family without one also reads
+            "complete" ten minutes after the peer came up. Empty object for
+            a down peer (a down peer's dump state is not a meaningful
+            question).
           additionalProperties:
             type: string
             enum: [complete, dumping]
@@ -2895,7 +2911,9 @@ components:
           description: >
             This route's own family's dump progress for its (router, peer,
             rib, session) -- carried per route because an empty result and a
-            partial result are otherwise indistinguishable.
+            partial result are otherwise indistinguishable. "complete" as in
+            Peer.dump_states: the end-of-RIB marker arrived, or the peer has
+            been up for ten minutes without one.
 
     UnicastRoute:
       allOf:

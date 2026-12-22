@@ -247,7 +247,12 @@ peer_state AS (
         -- screen is an absence wearing a value. It is the same distinction
         -- hold_time_seen draws above, for the same reason.
         argMaxIf(p.ts_collector, (p.seq, p.stream_seq), p.kind = 'up')            AS up_since,
-        maxIf(1, p.kind = 'up')                                                   AS up_seen
+        maxIf(1, p.kind = 'up')                                                   AS up_seen,
+        -- Whether the initial dump's time is over, marker or not: see
+        -- dumpStateExpr. Timed to the collector's last heartbeat and not only
+        -- to now, so a dump that was cut short by a collector going silent
+        -- does not finish on its own.
+        least(now64(3), cur.last_beat) >= up_since + INTERVAL 10 MINUTE           AS dump_timed_out
     FROM %[1]s.peer_current p
     INNER JOIN cur
         ON p.collector_id = cur.collector_id
@@ -411,7 +416,7 @@ eor AS (
 // There is no "the family has no route rows" branch here, unlike
 // dumpStatesExpr's map: the row this expression decorates IS a route row
 // for that family, so the family demonstrably has rows and "dumping" is the
-// honest reading of a missing marker. "unknown" survives only for the
+// honest reading of a missing marker, for ten minutes. "unknown" survives only for the
 // peer-level cases -- the peer is down, or peer_state has no row for this
 // route's rib at all.
 //
@@ -428,9 +433,17 @@ eor AS (
 // 'stale' passes with 'up'. A stale peer's routes are served (see
 // servedGate), and their dump progress is what it was at the collector's last
 // heartbeat -- not "unknown", which reads as a peer that is disconnected.
+//
+// Without a marker, the dump counts as complete ten minutes after the peer
+// came up. Many routers never send the marker for the dump that starts a BMP
+// session (IOS-XE and NX-OS among them), and without a limit every route of
+// theirs would read "dumping" for as long as the session lasts. It is the
+// rule the table_dumps view already applies to route churn (see
+// deploy/clickhouse/schema.sql), so both answers agree on when a dump ends.
 const dumpStateExpr = `multiIf(
     coalesce(peer_state.state, 'unspecified') NOT IN ('up', 'stale'), 'unknown',
     coalesce(eor.marked, 0) = 1,                       'complete',
+    coalesce(peer_state.dump_timed_out, 0) = 1,        'complete',
     'dumping'
 )`
 
@@ -501,8 +514,14 @@ const dumpStateExpr = `multiIf(
 // and an entry claiming otherwise would be manufacturing a fact about a
 // family the router never mentioned. That is why the map's value type has
 // only two states where Route.DumpState has three.
+//
+// Every family reads "complete" once peer_state.dump_timed_out is set, for the
+// reason dumpStateExpr gives.
 const dumpStatesExpr = `if(
     coalesce(peer_state.state, 'unspecified') NOT IN ('up', 'stale'),
     mapFromArrays(emptyArrayString(), emptyArrayString()),
-    coalesce(dump_map.states, mapFromArrays(emptyArrayString(), emptyArrayString()))
+    mapApply(
+        (fam, progress) -> (fam, if(coalesce(peer_state.dump_timed_out, 0) = 1, 'complete', progress)),
+        coalesce(dump_map.states, mapFromArrays(emptyArrayString(), emptyArrayString()))
+    )
 )`
